@@ -1,0 +1,202 @@
+import SwiftUI
+import CoreMotion
+import Vision
+import WakeCore
+
+struct Challenge: View {
+    let a: Occurrence
+    let now: Date
+    @EnvironmentObject var store: AlarmStore
+    @State private var input = "", feedback = ""
+    @State private var left = Int.random(in:2...9), right = Int.random(in:2...9)
+    @State private var sequence = Int.random(in:100000...999999)
+    @State private var showCode = true, escape = false, camera = false
+    @StateObject private var motion = Motion()
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing:20) {
+                    Image(systemName:"sunrise.fill").font(.largeTitle).foregroundStyle(.orange)
+                    Text(a.rule.title).font(.title.bold())
+                    if a.checking && now < a.due {
+                        Text("Wake Up Check")
+                        Text(a.due,style:.timer)
+                        Button("I'm awake"){Task{await store.finish(a)}}
+                    } else if a.mission == .none {
+                        Button("Dismiss"){Task{await store.finish(a)}}
+                    } else {
+                        Text("\(a.mission.rawValue.capitalized) · \(a.progress+1) of \(a.rule.rounds)")
+                        taskView
+                        Text(feedback).foregroundStyle(.orange)
+                    }
+                    if let snooze = a.snoozed(now:now) {
+                        Button("Snooze \(a.rule.snoozeMinutes) min") {
+                            Task { await store.replace(a,with:snooze,event:"Snoozed") }
+                        }.buttonStyle(.bordered)
+                    }
+                }.padding(24).frame(maxWidth:.infinity).buttonStyle(.borderedProminent).controlSize(.large)
+            }.disabled(store.busy)
+            .toolbar {
+                if a.mission.canEscape || (a.mission == .math && a.rule.difficulty >= 6) {
+                    Button("Emergency Escape"){escape = true}
+                }
+            }
+            .sheet(isPresented:$escape){ Escape(a:a) }
+            .sheet(isPresented:$camera){ Camera { image in
+                camera = false
+                if let image {
+                    do {
+                        if try matches(image,a.rule,barcode:a.mission == .barcode) { passed() }
+                        else { feedback = "No match. Try again." }
+                    } catch { feedback = error.localizedDescription }
+                }
+            } }
+        }
+    }
+    func passed() { Task { await store.passed(a) } }
+    @ViewBuilder var taskView: some View {
+        switch a.mission {
+        case .barcode,.photo:
+            Button("Take photo") { camera = true }.disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
+        case .steps,.squat,.shake:
+            Text(motion.status)
+                .onAppear { motion.start(a.mission) }
+                .onDisappear { motion.stop() }
+                .onChange(of:motion.done) { _, ok in if ok { passed() } }
+        default:
+            let x = left * a.rule.difficulty
+            let y = right * a.rule.difficulty
+            let multiply = a.rule.difficulty >= 4
+            let code = String(String(sequence).prefix(min(6,2+a.rule.difficulty)))
+            let solution = a.mission == .typing ? a.rule.phrase : (a.mission == .memory ? code : String(multiply ? x*y : x+y))
+            if a.mission == .memory {
+                Text(showCode ? code : "Repeat the digits").task {
+                    try? await Task.sleep(for:.seconds(2)); showCode = false
+                }
+            } else if a.mission == .typing { Text(a.rule.phrase) }
+            else { Text("\(x) \(multiply ? "×" : "+") \(y)").font(.largeTitle.monospacedDigit()) }
+            TextField("Your answer",text:$input).textFieldStyle(.roundedBorder)
+                .keyboardType(a.mission == .typing ? .default : .numberPad).autocorrectionDisabled()
+            Button("Check") {
+                if input == solution { passed() } else { feedback = "Try again"; input = "" }
+            }.disabled(a.mission == .memory && showCode)
+        }
+    }
+}
+
+struct Escape: View {
+    let a: Occurrence
+    @EnvironmentObject var store: AlarmStore
+    @State private var taps = 0, completed = 0
+    @State private var entry = ""
+    let pledge = "I am awake and will reset my mission."
+    var month: String {
+        let c = Calendar.current
+        return "\(c.component(.year,from:Date()))-\(c.component(.month,from:Date()))"
+    }
+    var body: some View {
+        let count = (store.data.escapeMonth == month ? store.data.escapes : 0) + 1
+        VStack(spacing:24) {
+            Text("Emergency Escape").font(.title)
+            if taps < 10 {
+                Button("Tap \(10-taps) more times"){taps += 1}
+            } else {
+                Text(pledge)
+                TextField("Type the pledge",text:$entry,axis:.vertical).textFieldStyle(.roundedBorder)
+                Button("Confirm \(completed+1) of \(count)") {
+                    completed += 1; entry = ""
+                    if completed >= count {
+                        do {
+                            try store.update { $0.escapeMonth = month; $0.escapes = count }
+                            Task { await store.finish(a,escaped:true) }
+                        } catch { store.message = error.localizedDescription }
+                    }
+                }.disabled(entry != pledge || store.busy)
+            }
+        }.buttonStyle(.borderedProminent).padding()
+    }
+}
+
+final class Motion: ObservableObject {
+    @Published var status = "Starting sensor…"
+    @Published var done = false
+    let meter = CMPedometer(), sensor = CMMotionManager()
+    var down = false
+    func start(_ mode: Mission) {
+        if mode == .steps {
+            status = "Walk five steps"
+            guard CMPedometer.isStepCountingAvailable() else { status = "Steps unavailable"; return }
+            meter.startUpdates(from:Date()) { [weak self] data,error in
+                let n = data?.numberOfSteps.intValue ?? 0
+                DispatchQueue.main.async {
+                    self?.status = error?.localizedDescription ?? "\(n) / 5 steps"
+                    self?.done = n >= 5
+                }
+            }
+        } else {
+            status = mode == .shake ? "Shake the phone" : "Hold phone upright and squat"
+            guard sensor.isDeviceMotionAvailable else { status = "Motion unavailable"; return }
+            sensor.deviceMotionUpdateInterval = 0.05
+            sensor.startDeviceMotionUpdates(to:.main) { [weak self] value,error in
+                guard let self, let value else { return }
+                let v = value.userAcceleration
+                if mode == .shake { self.done = v.x*v.x + v.y*v.y + v.z*v.z > 4 }
+                else {
+                    if v.y < -0.22 { self.down = true }
+                    if self.down && v.y > 0.22 { self.done = true }
+                }
+            }
+        }
+    }
+    func stop(){ meter.stopUpdates(); sensor.stopDeviceMotionUpdates() }
+}
+
+func reference(_ id: UUID) -> URL { URL.documentsDirectory.appending(path:id.uuidString+".jpg") }
+struct ReferencePhoto: View {
+    let id: UUID
+    @State private var open = false, note = ""
+    var body: some View {
+        Button("Capture reference photo"){open = true}.disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
+            .sheet(isPresented:$open){ Camera { image in
+                open = false
+                do {
+                    if let data = image?.jpegData(compressionQuality:0.8) {
+                        try data.write(to:reference(id),options:[.atomic,.completeFileProtection]); note = "Photo saved"
+                    }
+                } catch { note = error.localizedDescription }
+            } }
+        Text(note)
+    }
+}
+struct Camera: UIViewControllerRepresentable {
+    var receive: (UIImage?)->Void
+    func makeCoordinator() -> Delegate { Delegate(receive) }
+    func makeUIViewController(context:Context) -> UIImagePickerController {
+        let p = UIImagePickerController(); p.sourceType = .camera; p.delegate = context.coordinator; return p
+    }
+    func updateUIViewController(_ controller:UIImagePickerController,context:Context){}
+    class Delegate: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let receive: (UIImage?)->Void
+        init(_ f:@escaping (UIImage?)->Void){receive = f}
+        func imagePickerControllerDidCancel(_ picker:UIImagePickerController){receive(nil)}
+        func imagePickerController(_ picker:UIImagePickerController,didFinishPickingMediaWithInfo info:[UIImagePickerController.InfoKey:Any]){ receive(info[.originalImage] as? UIImage) }
+    }
+}
+func matches(_ image: UIImage,_ rule: Rule,barcode: Bool) throws -> Bool {
+    guard let cg = image.cgImage else {return false}
+    if barcode {
+        let request = VNDetectBarcodesRequest()
+        try VNImageRequestHandler(cgImage:cg).perform([request])
+        return request.results?.contains{$0.payloadStringValue == rule.code} == true
+    }
+    func printOf(_ image: CGImage) throws -> VNFeaturePrintObservation? {
+        let request = VNGenerateImageFeaturePrintRequest()
+        try VNImageRequestHandler(cgImage:image).perform([request])
+        return request.results?.first as? VNFeaturePrintObservation
+    }
+    guard let saved = UIImage(contentsOfFile:reference(rule.id).path)?.cgImage,
+          let first = try printOf(saved), let second = try printOf(cg) else {return false}
+    var distance: Float = 0
+    try first.computeDistance(&distance,to:second)
+    return distance < 0.6
+}

@@ -1,0 +1,26 @@
+name: iOS
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test scheduling
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available
+          swift test
+      - run: brew install xcodegen
+      - name: Compile simulator and package unsigned device build
+        run: bash scripts/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Daybreak-unsigned
+          path: |
+            build/*.ipa
+            build/*.sha256
+          if-no-files-found: error
+          retention-days: 7

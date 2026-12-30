@@ -1,0 +1,69 @@
+import Foundation
+
+public enum Mission: String, Codable, CaseIterable, Sendable {
+    case none, math, typing, memory, shake, steps, squat, barcode, photo
+    public var canEscape: Bool { [.squat,.barcode,.photo].contains(self) }
+}
+
+public struct Rule: Identifiable, Codable, Equatable, Sendable {
+    public var id = UUID()
+    public var title = "Wake up"
+    public var hour = 7, minute = 0
+    public var weekdays: Set<Int> = []
+    public var missions: [Mission] = [.math]
+    public var rounds = 3, difficulty = 2
+    public var retrySeconds = 60, retryCount = 3
+    public var checkMinutes = 0
+    public var snoozeMinutes = 5, snoozeLimit = 0
+    public var code = ""
+    public var phrase = "Today is a new day"
+    public var enabled = true
+    public init() {}
+    public func next(after date: Date, calendar: Calendar = .current) -> Date? {
+        let days: [Int?] = weekdays.isEmpty ? [nil] : weekdays.map { Optional($0) }
+        return days.compactMap { day in
+            calendar.nextDate(after: date, matching: DateComponents(hour:hour, minute:minute, second:0, weekday:day), matchingPolicy:.nextTime, repeatedTimePolicy:.first)
+        }.min()
+    }
+}
+
+public struct Signal: Identifiable, Codable, Sendable {
+    public var id = UUID()
+    public let date: Date
+    public init(_ date: Date) { self.date = date }
+}
+
+public struct Occurrence: Identifiable, Codable, Sendable {
+    public var id = UUID()
+    public var rule: Rule
+    public var signals: [Signal]
+    public var stage = 0, progress = 0, snoozes = 0
+    public var checking = false
+    public var checkAt: Date?
+    public var due: Date { signals[0].date }
+    public var mission: Mission { rule.missions.indices.contains(stage) ? rule.missions[stage] : .none }
+    public init(_ rule: Rule, at date: Date) {
+        self.rule = rule
+        let count = rule.missions.isEmpty ? 0 : rule.retryCount
+        signals = (0...count).map { Signal(date.addingTimeInterval(Double($0 * rule.retrySeconds))) }
+    }
+    public mutating func advance() -> Bool {
+        progress += 1
+        if progress >= rule.rounds { stage += 1; progress = 0 }
+        return stage >= rule.missions.count
+    }
+    public func followup(now: Date) -> Occurrence? {
+        guard rule.checkMinutes > 0 && !checking else { return nil }
+        let prompt = now.addingTimeInterval(Double(rule.checkMinutes * 60))
+        var result = Occurrence(rule, at: prompt.addingTimeInterval(60))
+        result.checkAt = prompt
+        result.checking = true
+        return result
+    }
+    public func snoozed(now: Date) -> Occurrence? {
+        guard !checking, snoozes < rule.snoozeLimit else { return nil }
+        var result = Occurrence(rule, at: now.addingTimeInterval(Double(rule.snoozeMinutes * 60)))
+        result.snoozes = snoozes + 1
+        return result
+    }
+}
