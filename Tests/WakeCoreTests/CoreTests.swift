@@ -53,3 +53,33 @@ extension CoreTests {
         XCTAssertEqual(r.next(after:monday,calendar:c),monday.addingTimeInterval(7*86400))
     }
 }
+
+extension CoreTests {
+    func testSkip() throws {
+        var c = Calendar(identifier:.gregorian); c.timeZone = TimeZone(secondsFromGMT:0)!
+        var rule = Rule()
+        let today = now.addingTimeInterval(7*3600)
+        XCTAssertNil(Occurrence(rule,at:today).togglingSkip(now:now,calendar:c))
+        rule.weekdays = [2,4]
+        let a = Occurrence(rule,at:today)
+        let b = try XCTUnwrap(a.togglingSkip(now:now,calendar:c))
+        XCTAssertEqual(b.due,today.addingTimeInterval(172800))
+        XCTAssertEqual(b.togglingSkip(now:now,calendar:c)?.due,today)
+        XCTAssertNil(b.togglingSkip(now:b.due,calendar:c))
+    }
+}
+
+extension CoreTests {
+    func testRetryBudget() throws {
+        let a = Occurrence(Rule(),at:now)
+        XCTAssertNil(a.replenished(at:now))
+        let next = try XCTUnwrap(a.replenished(at:now.addingTimeInterval(61)))
+        XCTAssertEqual(next.id,a.id)
+        XCTAssertEqual(next.signals.last?.date,now.addingTimeInterval(240))
+        XCTAssertNil(next.replenished(at:now.addingTimeInterval(62)))
+        let resumed = try XCTUnwrap(next.replenished(at:now.addingTimeInterval(1000)))
+        XCTAssertEqual(resumed.due,now)
+        XCTAssertEqual(resumed.signals.count,4)
+        XCTAssertEqual(resumed.signals[1].date,now.addingTimeInterval(1060))
+    }
+}

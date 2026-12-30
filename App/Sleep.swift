@@ -38,7 +38,6 @@ struct SleepView: View {
                     Button("Set reminder") {Task{await remind()}}
                     Button("Remove reminder"){UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers:["bedtime"])}
                 }
-                Reports(sessions:store.data.sleep)
                 Section("Sessions") {
                     ForEach(store.data.sleep){ s in
                         if let end = s.end {
@@ -65,7 +64,7 @@ struct SleepView: View {
                         }
                     }
                 }
-            }.navigationTitle("Sleep")
+            }.scrollContentBackground(.hidden).background(Color.night).navigationTitle("Sleep")
         }
         .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in
             recorder?.updateMeters()

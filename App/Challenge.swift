@@ -13,8 +13,6 @@ struct Challenge: View {
     @State private var feedback = ""
     @State private var left = Int.random(in:2...9)
     @State private var right = Int.random(in:2...9)
-    @State private var sequence = Int.random(in:100000...999999)
-    @State private var showCode = true
     @State private var escape = false
     @State private var camera = false
     @StateObject private var motion = Motion()
@@ -22,18 +20,31 @@ struct Challenge: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing:20) {
-                    Image(systemName:"sunrise.fill").font(.largeTitle).foregroundStyle(.orange)
-                    Text(a.rule.title).font(.title.bold())
-                    if a.checking && now < a.due {
-                        Text("Wake Up Check")
-                        Text(a.due,style:.timer)
-                        Button("I'm awake"){Task{await store.finish(a)}}
-                    } else if a.mission == .none {
-                        Button("Dismiss"){Task{await store.finish(a)}}
+                    if a.checking && now < a.due && !preview {
+                        Text("Wake Up Check").font(.title2.bold())
+                        Text("\(Int(ceil(a.due.timeIntervalSince(now))))").font(.system(size:72,weight:.bold)).monospacedDigit()
+                        Text("Confirm you’re awake before the next alarm.").multilineTextAlignment(.center)
+                        Button("Yes, I’m up!"){Task{await store.finish(a)}}.buttonStyle(Primary())
                     } else {
-                        Text("\(a.mission.rawValue.capitalized) · \(a.progress+1) of \(a.rule.rounds)")
-                        taskView
-                        Text(feedback).foregroundStyle(.orange)
+                        VStack(spacing:4) {
+                            Text(now,style:.time).font(.system(size:a.mission == .none ? 72:32,weight:.bold,design:.rounded))
+                            Text(a.rule.title).font(.headline).foregroundStyle(.secondary)
+                        }
+                        if a.mission == .none {
+                            Button(preview ? "Close" : "Dismiss"){
+                                if preview {dismiss()} else {Task{await store.finish(a)}}
+                            }.buttonStyle(Primary())
+                        } else {
+                            HStack {
+                                Label(a.mission.name,systemImage:a.mission.symbol).foregroundStyle(a.mission.color)
+                                Spacer()
+                                Text("\(a.progress+1) / \(a.rule.rounds)").monospacedDigit()
+                            }.font(.headline)
+                            ProgressView(value:Double(a.stage*a.rule.rounds + a.progress+1),total:Double(a.rule.rounds*a.rule.missions.count))
+                                .tint(a.mission.color)
+                            taskView
+                            if !feedback.isEmpty {Text(feedback).foregroundStyle(.orange)}
+                        }
                     }
                     if !preview, let snooze = a.snoozed(now:now) {
                         Button("Snooze \(a.rule.snoozeMinutes) min") {
@@ -42,7 +53,7 @@ struct Challenge: View {
                     }
                 }.padding(24).frame(maxWidth:.infinity).buttonStyle(.borderedProminent).controlSize(.large)
             }.disabled(store.busy)
-            .background { AlarmBackground(id:a.rule.id) }
+            .background { Color.night.ignoresSafeArea(); AlarmBackground(id:a.rule.id) }
             .toolbar {
                 if preview { Button("Close"){dismiss()} } else if a.mission.canEscape || (a.mission == .math && a.rule.difficulty >= 6) {
                     Button("Emergency Escape"){escape = true}
@@ -72,23 +83,17 @@ struct Challenge: View {
                 .onAppear { motion.start(a.mission) }
                 .onDisappear { motion.stop() }
                 .onChange(of:motion.done) { _, ok in if ok { passed() } }
-        default:
-            let x = left * a.rule.difficulty
-            let y = right * a.rule.difficulty
-            let multiply = a.rule.difficulty >= 4
-            let code = String(String(sequence).prefix(min(6,2+a.rule.difficulty)))
-            let solution = a.mission == .typing ? a.rule.phrase : (a.mission == .memory ? code : String(multiply ? x*y : x+y))
-            if a.mission == .memory {
-                Text(showCode ? code : "Repeat the digits").task {
-                    try? await Task.sleep(for:.seconds(2)); showCode = false
-                }
-            } else if a.mission == .typing { Text(a.rule.phrase) }
-            else { Text("\(x) \(multiply ? "×" : "+") \(y)").font(.largeTitle.monospacedDigit()) }
-            TextField("Your answer",text:$input).textFieldStyle(.roundedBorder)
-                .keyboardType(a.mission == .typing ? .default : .numberPad).autocorrectionDisabled()
+        case .math:
+            Arithmetic(x:left*a.rule.difficulty,y:right*a.rule.difficulty,multiply:a.rule.difficulty >= 4,pass:passed)
+        case .memory:
+            GridMemory(level:a.rule.difficulty,pass:passed)
+        case .typing:
+            Text(a.rule.phrase).font(.title.bold())
+            TextField("Type the phrase",text:$input).textFieldStyle(.roundedBorder).autocorrectionDisabled()
             Button("Check") {
-                if input == solution { passed() } else { feedback = "Try again"; input = "" }
-            }.disabled(a.mission == .memory && showCode)
+                if input == a.rule.phrase { passed() } else { feedback = "Try again"; input = "" }
+            }
+        case .none: EmptyView()
         }
     }
 }

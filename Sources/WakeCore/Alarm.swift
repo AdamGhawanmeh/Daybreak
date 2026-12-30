@@ -45,6 +45,7 @@ public struct Occurrence: Identifiable, Codable, Sendable {
     public var stage = 0, progress = 0, snoozes = 0
     public var checking = false
     public var checkAt: Date?
+    public var skipped: Date?
     public var due: Date { signals[0].date }
     public var mission: Mission { rule.missions.indices.contains(stage) ? rule.missions[stage] : .none }
     public init(_ rule: Rule, at date: Date) {
@@ -70,5 +71,33 @@ public struct Occurrence: Identifiable, Codable, Sendable {
         var result = Occurrence(rule, at: now.addingTimeInterval(Double(rule.snoozeMinutes * 60)))
         result.snoozes = snoozes + 1
         return result
+    }
+}
+
+extension Occurrence {
+    public func togglingSkip(now: Date, calendar: Calendar = .current) -> Occurrence? {
+        guard rule.enabled, !rule.weekdays.isEmpty, !checking, snoozes == 0, due > now else {return nil}
+        if let skipped, skipped > now {return Occurrence(rule,at:skipped)}
+        guard let date = rule.next(after:due,calendar:calendar) else {return nil}
+        var later = Occurrence(rule,at:date)
+        later.skipped = due
+        return later
+    }
+}
+
+extension Occurrence {
+    // Only top up a pending challenge when the app can execute.
+    public func replenished(at now: Date) -> Occurrence? {
+        guard rule.enabled, mission != .none, now >= due, rule.retrySeconds > 0 else {return nil}
+        var copy = self
+        let pending = signals.filter { $0.date > now }
+        guard pending.count < rule.retryCount else {return nil}
+        copy.signals = [signals[0]] + signals.dropFirst().filter { $0.date > now.addingTimeInterval(-300) }
+        var date = pending.last?.date ?? now
+        for _ in pending.count..<rule.retryCount {
+            date = date.addingTimeInterval(Double(rule.retrySeconds))
+            copy.signals.append(Signal(date))
+        }
+        return copy
     }
 }

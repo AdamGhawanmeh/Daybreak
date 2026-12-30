@@ -72,8 +72,9 @@ final class Database {
 
 @MainActor final class AlarmStore: ObservableObject {
     static let shared = AlarmStore()
-    @Published private(set) var data = Ledger()
+    @Published var data = Ledger()
     @Published var active: UUID?
+    @Published var completed = false
     @Published var message: String?
     @Published var busy = false
     @Published var registered = Set<UUID>()
@@ -118,9 +119,9 @@ final class Database {
         for s in a.signals where s.date > Date() && !known.contains(s.id) {
             let alert = AlarmPresentation.Alert(title:"\(a.rule.title)",
                 stopButton: AlarmButton(text:"Stop",textColor:.white,systemImageName:"stop.fill"),
-                secondaryButton: AlarmButton(text:"Open",textColor:.white,systemImageName:"sun.max.fill"),
+                secondaryButton: AlarmButton(text:"Open Daybreak",textColor:.white,systemImageName:"sun.max.fill"),
                 secondaryButtonBehavior:.custom)
-            let attributes = AlarmAttributes(presentation:AlarmPresentation(alert:alert), metadata:WakeMetadata(occurrence:a.id),tintColor:.orange)
+            let attributes = AlarmAttributes(presentation:AlarmPresentation(alert:alert), metadata:WakeMetadata(occurrence:a.id),tintColor:.dawn)
             let tone = a.rule.backupTone == true && s.date != a.due ? "Beacon" : a.rule.tone
             let config = AlarmManager.AlarmConfiguration.alarm(schedule:.fixed(s.date),attributes:attributes,stopIntent:OpenMission(s.id),secondaryIntent:OpenMission(s.id),sound:tone.map { .named($0 + ".wav") } ?? .default)
             _ = try await manager.schedule(id:s.id,configuration:config)
@@ -183,6 +184,7 @@ final class Database {
             next = Occurrence(a.rule,at:date)
         }
         await replace(a,with:next,event:escaped ? "Emergency Escape" : "Completed")
+        if active == nil && !data.alarms.contains(where:{$0.id == a.id}) { completed = true }
     }
     func passed(_ a: Occurrence) async {
         guard !busy, let i = data.alarms.firstIndex(where:{$0.id == a.id && $0.progress == a.progress && $0.stage == a.stage}) else { return }
@@ -192,5 +194,35 @@ final class Database {
             do { try update { $0.alarms[i] = changed } }
             catch { message = error.localizedDescription }
         }
+    }
+}
+
+extension AlarmStore {
+    func duplicate(_ a: Occurrence) {
+        var rule = a.rule
+        rule.id = UUID()
+        rule.enabled = false
+        for path in [reference,backgroundURL] {
+            let source = path(a.rule.id)
+            if FileManager.default.fileExists(atPath:source.path) {
+                do { try FileManager.default.copyItem(at:source,to:path(rule.id)) }
+                catch { message = error.localizedDescription; return }
+            }
+        }
+        let copy = Occurrence(rule,at:a.due)
+        Task {await replace(nil,with:copy,event:"Duplicated")}
+    }
+}
+
+extension AlarmStore {
+    func topUp(_ id: UUID) async {
+        guard !busy, active == id, let i = data.alarms.firstIndex(where:{$0.id == id}),
+              let next = data.alarms[i].replenished(at:Date()) else {return}
+        busy = true
+        defer { busy = false; refresh() }
+        do {
+            try update { $0.alarms[i] = next }
+            try await schedule(next)
+        } catch { message = "Backup registration failed. " + error.localizedDescription }
     }
 }
