@@ -38,6 +38,7 @@ struct SleepView: View {
                     Button("Set reminder") {Task{await remind()}}
                     Button("Remove reminder"){UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers:["bedtime"])}
                 }
+                Reports(sessions:store.data.sleep)
                 Section("Sessions") {
                     ForEach(store.data.sleep){ s in
                         if let end = s.end {

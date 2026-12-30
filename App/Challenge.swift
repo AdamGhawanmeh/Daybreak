@@ -6,6 +6,8 @@ import WakeCore
 struct Challenge: View {
     let a: Occurrence
     let now: Date
+    var preview = false
+    @Environment(\.dismiss) var dismiss
     @EnvironmentObject var store: AlarmStore
     @State private var input = ""
     @State private var feedback = ""
@@ -33,15 +35,16 @@ struct Challenge: View {
                         taskView
                         Text(feedback).foregroundStyle(.orange)
                     }
-                    if let snooze = a.snoozed(now:now) {
+                    if !preview, let snooze = a.snoozed(now:now) {
                         Button("Snooze \(a.rule.snoozeMinutes) min") {
                             Task { await store.replace(a,with:snooze,event:"Snoozed") }
                         }.buttonStyle(.bordered)
                     }
                 }.padding(24).frame(maxWidth:.infinity).buttonStyle(.borderedProminent).controlSize(.large)
             }.disabled(store.busy)
+            .background { AlarmBackground(id:a.rule.id) }
             .toolbar {
-                if a.mission.canEscape || (a.mission == .math && a.rule.difficulty >= 6) {
+                if preview { Button("Close"){dismiss()} } else if a.mission.canEscape || (a.mission == .math && a.rule.difficulty >= 6) {
                     Button("Emergency Escape"){escape = true}
                 }
             }
@@ -57,7 +60,7 @@ struct Challenge: View {
             } }
         }
     }
-    func passed() { Task { await store.passed(a) } }
+    func passed() { if preview { dismiss();return }; Task { await store.passed(a) } }
     @ViewBuilder var taskView: some View {
         switch a.mission {
         case .beat: Beat { passed() }

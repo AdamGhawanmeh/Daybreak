@@ -10,7 +10,7 @@ Baseline Alarmy iOS 26.45.0. Evidence comes from cached Swift types, protocol co
 | AlarmKitScheduler.cancelBackupAlarms, StopIntent | Separate signal IDs, bounded pre-scheduled retries | Measure handoff after Stop and system constraints |
 | BackgroundSession, KeepAliveSchedulePolicy | OS alerts and foreground challenges | Does not depend on muted background playback. Check delivery when terminated |
 | EditSnoozeFeature | Limits and replacement fixed alerts | System countdown Live Activity absent |
-| Alarmy.MissionEntity, EditAlarmMissionFeature | Ordered tasks, rounds and difficulty | Per-task settings and preview |
+| Alarmy.MissionEntity, EditAlarmMissionFeature | Ordered tasks, rounds, difficulty and one-round previews | Per-task settings |
 | MathMissionState, MathSymbolMissionView | Addition and multiplication | Operators, symbol mode and exact level curves |
 | MGMissionViewController, TypingMissionView | Digit recall and phrase copying | Match grid memory and text catalogs |
 | ShakeMissionFeature, WalkingMissionViewController, SquatMissionViewController | Motion threshold, five-step counter, vertical motion | Calibrate and measure false positives |
@@ -22,11 +22,11 @@ Baseline Alarmy iOS 26.45.0. Evidence comes from cached Swift types, protocol co
 | SoundPowerPackType | Optional in-app crescendo, alternate backup and spoken time/label | Weather speech, foreground audio contention, original volume curve |
 | RingtoneRecordingManager | Bundled independent pulse and beacon alerts | Import and recording as ringtones |
 | AlarmHistoryDomain.AlarmEvent | Local edit and completion history | Detailed ring analytics and trends |
-| RealmSleepModeHistory, RealmSleepSample, RealmSnore | Session durations, optional local audio, loud sample count | Snore classification, sleep estimates, clip selection, daily and long-term reports |
+| RealmSleepModeHistory, RealmSleepSample, RealmSnore | Session durations, 7/30 day trends, optional local audio, loud sample count | Snore classification, sleep estimates, clip selection |
 | BedtimeReminderActivityController | Daily reminders and white noise | Reasks, timed mixes and more sounds |
 | AlarmyWidget.QuickAlarmEntryProvider, SleepAnalysisProvider | Optional next alarm widget and editor link | App Group provisioning, sleep controls |
 | SleepAnalysisLiveActivityWidget, AlarmKitLiveActivityWidget | Sleep timer Live Activity and Dynamic Island | Hardware, signing and countdown integration |
-| EditWallpaperCollectionFeature | Dark theme | Custom image/video backgrounds |
+| EditWallpaperCollectionFeature | Dark theme and local photo background | Video backgrounds |
 | HabitAlarmInfoProvider, EditRamadanAlarmTimeFeature | Weekday recurrence only | Confirm regional behavior and specialized rules |
 | TodayWeatherViewModel, TimePressureContentType | Local clock and label only | Optional weather cache and location consent |
 | WakeUpRoomData, MorningStoryNavigationController | No online dependency | Multiuser rooms and server-generated content require independent services |

@@ -1,4 +1,6 @@
 import SwiftUI
+import CoreMotion
+import AVFoundation
 import WakeCore
 import AlarmKit
 import UserNotifications
@@ -102,6 +104,20 @@ struct Editor: View {
     @Environment(\.dismiss) var dismiss
     @State private var r: Rule
     @State private var time: Date
+    @State private var preview: Occurrence?
+    @State private var issue: String?
+    private func validate() -> String? {
+        if r.missions.contains(.photo) && !FileManager.default.fileExists(atPath:reference(r.id).path) {
+            return "Take a reference photo first."
+        }
+        if r.missions.contains(.steps) && (!CMPedometer.isStepCountingAvailable() || [.denied,.restricted].contains(CMPedometer.authorizationStatus())) {
+            return "Step tracking unavailable. Enable Motion & Fitness or select another challenge."
+        }
+        if r.missions.contains(.shake) && !CMMotionManager().isDeviceMotionAvailable {
+            return "Motion data unavailable. Select another challenge."
+        }
+        return nil
+    }
     init(old: Occurrence?) {
         self.old = old
         _r = State(initialValue:old?.rule ?? Rule())
@@ -112,6 +128,7 @@ struct Editor: View {
             Form {
                 DatePicker("Time",selection:$time,displayedComponents:.hourAndMinute).datePickerStyle(.wheel)
                 TextField("Label",text:$r.title)
+                BackgroundPicker(id:r.id)
                 Picker("Sound",selection:$r.tone) {
                     Text("System").tag(String?.none)
                     ForEach(["Pulse","Beacon"],id:\.self){Text($0).tag(Optional($0))}
@@ -126,10 +143,13 @@ struct Editor: View {
                 missions
                 actions
             }.navigationTitle("Alarm").navigationBarTitleDisplayMode(.inline)
+            .alert("Check your mission",isPresented:Binding(get:{issue != nil},set:{if !$0 {issue = nil}})) { Button("OK"){} } message:{ Text(issue ?? "") }
+            .sheet(item:$preview){ sample in Challenge(a:sample,now:Date(),preview:true) }
             .toolbar {
                 ToolbarItem(placement:.cancellationAction){Button("Cancel"){dismiss()}}
                 ToolbarItem(placement:.confirmationAction){
                     Button("Save"){
+                        if let error = validate() { issue = error; return }
                         r.hour = Calendar.current.component(.hour,from:time)
                         r.minute = Calendar.current.component(.minute,from:time)
                         r.enabled = true
@@ -163,6 +183,15 @@ struct Editor: View {
                     }
                     Button("Add mission"){r.missions.append(.math)}
                     if !r.missions.isEmpty {
+                        Menu("Preview one round") {
+                            ForEach(Array(r.missions.enumerated()),id:\.offset) { i,mission in
+                                Button("\(i+1). \(mission.rawValue.capitalized)") {
+                                    var sample = Occurrence(r,at:Date())
+                                    sample.stage = i
+                                    preview = sample
+                                }
+                            }
+                        }
                         Button("Remove last"){r.missions.removeLast()}
                         Stepper("Rounds per mission: \(r.rounds)",value:$r.rounds,in:1...50)
                         Stepper("Difficulty: \(r.difficulty)",value:$r.difficulty,in:1...7)
