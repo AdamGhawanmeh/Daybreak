@@ -102,8 +102,8 @@ struct SleepReport: View {
             }
             .chartXScale(domain:first...last)
             .chartYScale(domain:0...max(8,(days.values.map(\.total).max() ?? 0)*1.1))
-            .chartXAxis {
-                AxisMarks(values:stride(from:0,to:length == 7 ? 7 : 28,by:length == 7 ? 1 : 7).map { calendar.date(byAdding:.day,value:$0,to:first)! }) { _ in
+            .chartXAxis { // Centered labels need a following mark, so a week ends with tomorrow's.
+                AxisMarks(values:stride(from:0,to:length == 7 ? 8 : 28,by:length == 7 ? 1 : 7).map { calendar.date(byAdding:.day,value:$0,to:first)! }) { _ in
                     AxisValueLabel(format:length == 7 ? .dateTime.weekday(.narrow) : .dateTime.month(.abbreviated).day(),centered:length == 7)
                 }
             }
