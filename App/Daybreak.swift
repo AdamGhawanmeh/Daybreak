@@ -14,22 +14,25 @@ import UserNotifications
                 .tint(.dawn)
                 .preferredColorScheme(.dark)
                 .task {
-                    store.refresh()
-                    for await _ in AlarmManager.shared.alarmUpdates { store.refresh() }
+                    Conductor.shared.start()
+                    #if targetEnvironment(simulator)
+                    await store.seedFromEnvironment()
+                    #endif
+                    for await _ in AlarmManager.shared.alarmUpdates { store.refresh(); Conductor.shared.beat() }
                 }
-                .onChange(of:phase) { _, p in if p == .active { store.refresh() } }
+                .onChange(of:phase,initial:true) { _, p in Conductor.shared.move(to:p) }
         }
     }
 }
 
 struct Dashboard: View {
     @EnvironmentObject var store: AlarmStore
-    @StateObject private var power = Power()
-    @Environment(\.scenePhase) var phase
+    @ObservedObject private var conductor = Conductor.shared
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var route: Route?
     @State private var tab = 0
-    @State private var now = Date()
     var body: some View {
+        let now = conductor.now
         ZStack {
             TabView(selection:$tab) {
                 Home(route:$route,now:now).tag(0).tabItem{Label("Alarm",systemImage:"alarm.fill")}
@@ -37,7 +40,7 @@ struct Dashboard: View {
                 TodayView(tab:$tab,now:now).tag(2).tabItem{Label("Today",systemImage:"sun.max.fill")}
                 ReportPage().tag(3).tabItem{Label("Report",systemImage:"chart.bar.fill")}
                 SettingsPage().tag(4).tabItem{Label("Settings",systemImage:"gearshape.fill")}
-            }.disabled(store.active != nil)
+            }.disabled(store.active != nil).accessibilityHidden(store.active != nil)
             .sheet(item:$route){ item in
                 switch item {
                 case .quick: Quick()
@@ -46,33 +49,31 @@ struct Dashboard: View {
                 case .preview(let a): Challenge(a:a,now:now,preview:true)
                 }
             }
-            if let a = store.data.alarms.first(where:{$0.id == store.active}) {
-                Challenge(a:a,now:now).id("\(a.id)-\(a.stage)-\(a.progress)")
+            if let a = store.current {
+                Challenge(a:a,now:now).id(a.id).zIndex(1)
+                    .transition(still ? .opacity : .asymmetric(insertion:.opacity.combined(with:.scale(scale:1.04)),removal:.move(edge:.bottom)))
             }
         }
+        .animation(.smooth(duration:0.4),value:store.active)
         #if targetEnvironment(simulator)
         .task {
             if let demo = ProcessInfo.processInfo.environment["DAYBREAK_DEMO"] {
                 try? await Task.sleep(for:.milliseconds(450))
-                let first = store.demonstrate()
+                let first = store.demonstrate(demo)
                 if demo == "math" {route = .preview(first)}
                 if demo == "editor" {route = .edit(first)}
                 if demo == "quick" {route = .quick}
                 if demo == "sleep" {tab = 1}
+                if demo == "report" {tab = 3}
+                Conductor.shared.beat()
             }
         }
         #endif
         .onChange(of:store.completed) { _, completed in
             if completed { tab = 2; store.completed = false }
         }
-        .onChange(of:phase) { _, p in if p != .active { power.stop() } }
         .onOpenURL { url in if url.host == "quick" && store.active == nil {tab = 0; route = .quick} }
         .onChange(of:store.active) { _, value in if value != nil { route = nil } }
-        .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { now = $0; store.tick()
-            if phase == .active, let id = store.active { Task { await store.topUp(id) } }
-            if phase == .active, let a = store.data.alarms.first(where:{$0.id == store.active}), a.mission != .beat, a.due <= now {
-                power.start(a)
-            } else { power.stop() } }
         .alert("Daybreak",isPresented:Binding(get:{store.message != nil},set:{if !$0 {store.message = nil}})) { Button("OK"){} } message:{Text(store.message ?? "")}
     }
 }
@@ -113,7 +114,7 @@ struct Editor: View {
     var body: some View {
         NavigationStack {
             Form {
-                DatePicker("Time",selection:$time,displayedComponents:.hourAndMinute).datePickerStyle(.wheel)
+                DatePicker("Time",selection:$time,displayedComponents:.hourAndMinute).datePickerStyle(.wheel).labelsHidden().frame(maxWidth:.infinity,maxHeight:168).clipped()
                 repeatDays
                 TextField("Alarm label",text:$r.title)
                 missions
@@ -150,7 +151,7 @@ struct Editor: View {
                         LabeledContent("Snooze & Wake Up Check",value:r.snoozeLimit + r.checkMinutes == 0 ? "Off":"On")
                     }
                 }
-            }.scrollContentBackground(.hidden).background(Color.night)
+            }.listSectionSpacing(10).contentMargins(.top,8,for:.scrollContent).scrollContentBackground(.hidden).background(Color.night)
             .navigationTitle(old == nil ? "Add alarm":"Edit alarm").navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented:$picker){MissionPicker(rule:$r)}
             .alert("Check your mission",isPresented:Binding(get:{issue != nil},set:{if !$0 {issue = nil}})) { Button("OK"){} } message:{ Text(issue ?? "") }

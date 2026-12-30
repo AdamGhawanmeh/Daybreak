@@ -6,8 +6,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
-    CURRENT_PROJECT_VERSION: 4
-    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: 5
+    MARKETING_VERSION: "0.4.0"
     GENERATE_INFOPLIST_FILE: YES
 packages:
   WakeCore:
@@ -31,6 +31,8 @@ targets:
           - CFBundleURLSchemes: [daybreak]
     dependencies:
       - package: WakeCore
+    scheme:
+      testTargets: [DaybreakUITests]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.adamghawanmeh.daybreak
@@ -43,3 +45,12 @@ targets:
         INFOPLIST_KEY_NSMotionUsageDescription: Count movement for wake-up challenges.
         INFOPLIST_KEY_NSUserNotificationsUsageDescription: Show wake checks and bedtime reminders.
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
+  DaybreakUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Daybreak
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.adamghawanmeh.daybreak.uitests

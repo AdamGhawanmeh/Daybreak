@@ -9,11 +9,11 @@ struct TodayView: View {
     var body: some View {
         let hour = Calendar.current.component(.hour,from:now)
         ScrollView {
-            VStack(alignment:.leading,spacing:18) {
+            VStack(alignment:.leading,spacing:12) {
                 Text(now.formatted(.dateTime.weekday(.wide).month(.wide).day())).font(.subheadline.bold()).foregroundStyle(.secondary)
                 Text(hour < 12 ? "Good morning!" : hour < 18 ? "Good afternoon!" : "Good evening!").font(.largeTitle.bold())
                 Image(systemName:hour < 18 ? "sun.max.fill":"moon.stars.fill")
-                    .symbolRenderingMode(.multicolor).font(.system(size:76)).frame(maxWidth:.infinity).padding(.vertical,20)
+                    .symbolRenderingMode(.multicolor).font(.system(size:64)).frame(maxWidth:.infinity).padding(.vertical,12)
                 VStack(alignment:.leading,spacing:14) {
                     Text("How do you feel?").font(.headline)
                     HStack {
@@ -23,7 +23,7 @@ struct TodayView: View {
                                 .background(mood == value ? Color.dawn.opacity(0.35) : .clear,in:Circle())
                         }
                     }
-                }.padding(18).background(Color.panel,in:RoundedRectangle(cornerRadius:20))
+                }.card()
                 if let check = store.data.alarms.compactMap(\.checkAt).filter({$0 > now}).min() {
                     Label("Wake Up Check in \(check,style:.timer)",systemImage:"bell.fill").padding().foregroundStyle(Color.sky)
                 }
@@ -34,25 +34,10 @@ struct TodayView: View {
                         if let due = store.data.alarms.filter({$0.rule.enabled}).map(\.due).min(){Text(due,style:.time)}
                         else { Text("Set alarm") }
                         Image(systemName:"chevron.right")
-                    }.foregroundStyle(.white).padding(20).background(Color.panel,in:RoundedRectangle(cornerRadius:20))
+                    }.foregroundStyle(.white).card()
                 }
-            }.padding(20)
+            }.padding(.horizontal,16).padding(.vertical,12)
         }.background(LinearGradient(colors:[Color.indigo.opacity(0.38),.night],startPoint:.top,endPoint:.center))
-    }
-}
-
-struct ReportPage: View {
-    @EnvironmentObject var store: AlarmStore
-    var body: some View {
-        NavigationStack {
-            List {
-                Reports(sessions:store.data.sleep)
-                Section("Alarm history"){
-                    if store.data.history.isEmpty {Text("Your alarm activity will appear here.").foregroundStyle(.secondary)}
-                    ForEach(Array(store.data.history.enumerated()),id:\.offset){ item in Text(item.element) }
-                }.listRowBackground(Color.panel)
-            }.scrollContentBackground(.hidden).background(Color.night).navigationTitle("Report")
-        }
     }
 }
 
@@ -61,6 +46,7 @@ struct SettingsPage: View {
     @AppStorage("byEnabled") var byEnabled = false
     @AppStorage("retryDefault") var retry = 60
     @AppStorage("roundDefault") var rounds = 3
+    @AppStorage("keepAlive") var keepAlive = true
     var body: some View {
         NavigationStack {
             List {
@@ -70,14 +56,16 @@ struct SettingsPage: View {
                     Stepper("Retry interval · \(retry)s",value:$retry,in:30...300,step:30)
                 }.listRowBackground(Color.panel)
                 Section("Alarm delivery") {
-                    LabeledContent("Registered signals",value:String(store.registered.count))
+                    Toggle("Stay ready in the background",isOn:$keepAlive)
+                    Text("Plays silence when an alarm is due within 12 hours, so Daybreak can keep ringing after a system alert is stopped. Uses some battery. Pauses below 15% unless charging.").font(.footnote).foregroundStyle(.secondary)
+                    LabeledContent("Registered signals",value:String(store.registered.count)).accessibilityElement(children:.combine).accessibilityIdentifier("registered")
                     Button("Verify and retry schedules",systemImage:"arrow.clockwise"){Task{await store.repair()}}.disabled(store.busy)
                     Link("Open iOS settings",destination:URL(string:UIApplication.openSettingsURLString)!)
-                    Text("The Lock Screen can silence a signal. Mission retries are limited. Complete each repeating alarm to schedule its next day. Keep a separate backup while testing.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Stopping the system alert does not finish a mission. Closing the app leaves a limited number of retries. Complete each repeating alarm to schedule its next day. Keep a separate backup while testing.").font(.footnote).foregroundStyle(.secondary)
                 }.listRowBackground(Color.panel)
                 Section("Privacy") {
                     Text("History, photos and recordings stay in this app’s local storage. No sign-in is required.")
-                    LabeledContent("Daybreak",value:"0.3.0")
+                    LabeledContent("Daybreak",value:Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "–")
                 }.listRowBackground(Color.panel)
             }.navigationTitle("Settings").scrollContentBackground(.hidden).background(Color.night)
         }
@@ -90,16 +78,16 @@ struct MissionPicker: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:12) {
+                LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:10) {
                     ForEach(Mission.allCases.filter{$0 != .none},id:\.self) { m in
                         Button { rule.missions.append(m);rule.normalizeStages();dismiss() } label: {
                             VStack(alignment:.leading,spacing:14){
                                 Image(systemName:m.symbol).font(.title).foregroundStyle(m.color)
                                 Text(m.name).font(.headline).multilineTextAlignment(.leading).foregroundStyle(.white)
-                            }.frame(maxWidth:.infinity,minHeight:108,alignment:.leading).padding(.horizontal,16).background(Color.panel,in:RoundedRectangle(cornerRadius:18))
+                            }.frame(maxWidth:.infinity,minHeight:96,alignment:.leading).padding(.horizontal,16).background(Color.panel,in:RoundedRectangle(cornerRadius:18))
                         }
                     }
-                }.padding(18)
+                }.padding(16)
             }.background(Color.night).navigationTitle("Missions")
             .toolbar {Button("Close"){dismiss()}}
         }

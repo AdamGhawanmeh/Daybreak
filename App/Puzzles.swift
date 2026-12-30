@@ -1,5 +1,16 @@
 import SwiftUI
 
+struct KeyStyle: ButtonStyle {
+    let fill: Color
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label.font(.system(size:26,weight:.semibold,design:.rounded)).frame(maxWidth:.infinity,minHeight:62)
+            .foregroundStyle(.white).background(fill,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+            .overlay { RoundedRectangle(cornerRadius:14,style:.continuous).fill(.white.opacity(configuration.isPressed ? 0.16 : 0)) }
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .animation(.snappy(duration:0.12),value:configuration.isPressed)
+    }
+}
+
 struct Arithmetic: View {
     let x: Int
     let y: Int
@@ -7,37 +18,56 @@ struct Arithmetic: View {
     let pass: ()->Void
     @State private var digits = ""
     @State private var errors = 0
+    @State private var taps = 0
     @State private var wrong = false
+    @State private var solved = false
     private var answer: Int { multiply ? x*y : x+y }
     var body: some View {
-        VStack(spacing:14) {
-            Text("\(x) \(multiply ? "×" : "+") \(y)").font(.system(size:46,weight:.bold,design:.rounded))
-            HStack {
-                Text("=").foregroundStyle(.secondary)
-                Spacer()
-                Text(digits.isEmpty ? "?" : digits).foregroundStyle(wrong ? Color.dawn:.orange).contentTransition(.numericText())
-            }.font(.system(size:40,weight:.bold,design:.rounded)).padding(.horizontal,12)
-            Divider()
-            if wrong {Text("Try again").foregroundStyle(Color.dawn).font(.headline)}
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:3),spacing:7) {
-                ForEach(["7","8","9","4","5","6","1","2","3","⌫","0","✓"],id:\.self) { key in
-                    Button {
-                        switch key {
-                        case "⌫": if !digits.isEmpty { digits.removeLast() }; wrong = false
-                        case "✓":
-                            if Int(digits) == answer { pass() }
-                            else { wrong = true; errors += 1 }
-                        default:
-                            if wrong { digits = ""; wrong = false }
-                            if digits.count < 6 {digits += key}
-                        }
-                    } label:{
-                        Text(key).font(.title2.bold()).frame(maxWidth:.infinity,minHeight:59)
-                            .foregroundStyle(.white).background(key == "✓" ? Color.dawn : Color.panel,in:RoundedRectangle(cornerRadius:12))
-                    }.buttonStyle(.plain).accessibilityLabel(key == "✓" ? "Check" : key == "⌫" ? "Delete digit" : key)
-                }
+        VStack(spacing:16) {
+            Spacer(minLength:0)
+            Text("\(x) \(multiply ? "×" : "+") \(y)").font(.system(size:58,weight:.bold,design:.rounded)).lineLimit(1).minimumScaleFactor(0.6)
+                .accessibilityIdentifier("question")
+            HStack(spacing:10) {
+                Text(digits.isEmpty ? "?" : digits).foregroundStyle(solved ? Color.mint : wrong ? Color.dawn : digits.isEmpty ? Color.secondary : .white)
+                    .contentTransition(.numericText())
+                if solved { Image(systemName:"checkmark.circle.fill").font(.title).foregroundStyle(.mint).transition(.scale.combined(with:.opacity)) }
             }
-        }.sensoryFeedback(.error,trigger:errors)
+            .font(.system(size:40,weight:.bold,design:.rounded)).monospacedDigit()
+            .frame(maxWidth:.infinity,minHeight:72).background(Color.panel,in:RoundedRectangle(cornerRadius:16,style:.continuous))
+            .overlay { RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(solved ? Color.mint : wrong ? Color.dawn : Color.sky.opacity(0.55),lineWidth:2) }
+            .keyframeAnimator(initialValue:CGFloat.zero,trigger:errors) { view,x in view.offset(x:x) } keyframes: { _ in
+                KeyframeTrack { LinearKeyframe(-9,duration:0.06); LinearKeyframe(9,duration:0.09); LinearKeyframe(-6,duration:0.08); SpringKeyframe(0,duration:0.16) }
+            }
+            Text(wrong ? "Not quite. Try again." : " ").font(.subheadline.weight(.medium)).foregroundStyle(Color.dawn)
+            Spacer(minLength:0)
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:3),spacing:8) {
+                ForEach(["7","8","9","4","5","6","1","2","3","⌫","0","✓"],id:\.self) { key in
+                    Button { press(key) } label: {
+                        if key == "✓" { Image(systemName:"checkmark") }
+                        else if key == "⌫" { Image(systemName:"delete.left.fill") }
+                        else { Text(key) }
+                    }.buttonStyle(KeyStyle(fill:key == "✓" ? .dawn : .panel)).disabled(key == "✓" && digits.isEmpty)
+                    .accessibilityLabel(key == "✓" ? "Check" : key == "⌫" ? "Delete digit" : key)
+                }
+            }.disabled(solved)
+        }
+        .animation(.snappy(duration:0.18),value:digits).animation(.snappy(duration:0.2),value:solved).animation(.snappy(duration:0.2),value:wrong)
+        .sensoryFeedback(.error,trigger:errors).sensoryFeedback(.success,trigger:solved).sensoryFeedback(.impact(weight:.light),trigger:taps)
+    }
+    private func press(_ key: String) {
+        switch key {
+        case "⌫": if !digits.isEmpty { digits.removeLast() }; wrong = false; taps += 1
+        case "✓":
+            guard Int(digits) == answer else { wrong = true; errors += 1; return }
+            solved = true
+            Task { // Hold the result long enough to read before the next round slides in.
+                try? await Task.sleep(for:.milliseconds(380))
+                pass()
+            }
+        default:
+            if wrong { digits = ""; wrong = false }
+            if digits.count < 6 { digits += key; taps += 1 }
+        }
     }
 }
 

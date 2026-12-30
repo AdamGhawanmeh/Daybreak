@@ -70,21 +70,6 @@ extension CoreTests {
 }
 
 extension CoreTests {
-    func testRetryBudget() throws {
-        let a = Occurrence(Rule(),at:now)
-        XCTAssertNil(a.replenished(at:now))
-        let next = try XCTUnwrap(a.replenished(at:now.addingTimeInterval(61)))
-        XCTAssertEqual(next.id,a.id)
-        XCTAssertEqual(next.signals.last?.date,now.addingTimeInterval(240))
-        XCTAssertNil(next.replenished(at:now.addingTimeInterval(62)))
-        let resumed = try XCTUnwrap(next.replenished(at:now.addingTimeInterval(1000)))
-        XCTAssertEqual(resumed.due,now)
-        XCTAssertEqual(resumed.signals.count,4)
-        XCTAssertEqual(resumed.signals[1].date,now.addingTimeInterval(1060))
-    }
-}
-
-extension CoreTests {
     func testMixedStages() throws {
         var rule = Rule()
         rule.missions = [.math,.memory]

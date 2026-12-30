@@ -49,6 +49,39 @@ struct Primary: ButtonStyle {
     }
 }
 
+struct Secondary: ButtonStyle {
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label.font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).frame(height:46)
+            .background(.white.opacity(configuration.isPressed ? 0.16 : 0.09),in:RoundedRectangle(cornerRadius:13))
+            .foregroundStyle(configuration.role == .destructive ? Color.dawn : .white)
+    }
+}
+extension View {
+    func card(_ inset: CGFloat = 16) -> some View {
+        padding(inset).background(Color.panel,in:RoundedRectangle(cornerRadius:18,style:.continuous))
+    }
+}
+/// Large digits with a smaller day period, following the device's 12 or 24 hour setting.
+struct ClockText: View {
+    let date: Date
+    let size: CGFloat
+    private static let twelve = DateFormatter.dateFormat(fromTemplate:"j",options:0,locale:.current)?.contains("a") == true
+    var body: some View {
+        HStack(alignment:.firstTextBaseline,spacing:size*0.09) {
+            Text(digits).font(.system(size:size,weight:.bold,design:.rounded)).monospacedDigit().contentTransition(.numericText())
+            if Self.twelve { Text(period).font(.system(size:max(13,size*0.42),weight:.semibold,design:.rounded)) }
+        }.lineLimit(1).minimumScaleFactor(0.6).accessibilityElement(children:.ignore)
+        .accessibilityLabel(date.formatted(date:.omitted,time:.shortened))
+    }
+    private var digits: String {
+        let c = Calendar.current.dateComponents([.hour,.minute],from:date), hour = c.hour ?? 0
+        return String(format:Self.twelve ? "%d:%02d" : "%02d:%02d",Self.twelve ? (hour + 11) % 12 + 1 : hour,c.minute ?? 0)
+    }
+    private var period: String {
+        Calendar.current.component(.hour,from:date) < 12 ? Calendar.current.amSymbol : Calendar.current.pmSymbol
+    }
+}
+
 enum Route: Identifiable {
     case add, edit(Occurrence), quick, preview(Occurrence)
     var id: String {
@@ -91,13 +124,13 @@ struct Home: View {
                 } label: { Image(systemName:"ellipsis").frame(width:40,height:44) }
                 .accessibilityLabel("Alarm options")
             }.font(.title2).foregroundStyle(.white)
-            .padding(.horizontal,20).padding(.top,12)
+            .padding(.horizontal,20).padding(.top,8)
             if let a = alarms.first(where:{$0.rule.enabled}) {
                 HStack(spacing:6) {
                     Image(systemName:"alarm.fill").foregroundStyle(Color.dawn)
                     Text("Next alarm in \(a.due,style:.relative)").font(.subheadline.weight(.medium))
                     Spacer()
-                }.padding(.horizontal,20).padding(.top,6)
+                }.padding(.horizontal,20).padding(.top,2)
             }
             if alarms.isEmpty {
                 Spacer()
@@ -110,11 +143,11 @@ struct Home: View {
                 Spacer()
             } else {
                 ScrollView {
-                    LazyVStack(spacing:12) {
+                    LazyVStack(spacing:8) {
                         ForEach(alarms) { a in
                             AlarmCard(a:a,now:now,route:$route,deleting:$deleting)
                         }
-                    }.padding(.horizontal,16).padding(.top,20).padding(.bottom,110)
+                    }.padding(.horizontal,16).padding(.top,14).padding(.bottom,110)
                 }
             }
         }.frame(maxWidth:.infinity).background(Color.night)
@@ -171,9 +204,9 @@ struct AlarmCard: View {
     var body: some View {
         HStack {
             Button {route = .edit(a)} label: {
-                VStack(alignment:.leading,spacing:6) {
+                VStack(alignment:.leading,spacing:3) {
                     Text(r.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(a.due,style:.time).font(.system(size:43,weight:.bold,design:.rounded)).minimumScaleFactor(0.62).lineLimit(1)
+                    ClockText(date:a.due,size:42)
                     HStack(spacing:7){
                         ForEach(Array(r.missions.prefix(3).enumerated()),id:\.offset){ _,m in
                             Image(systemName:m.symbol).foregroundStyle(m.color)
@@ -185,7 +218,7 @@ struct AlarmCard: View {
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
             }.buttonStyle(.plain).opacity(r.enabled ? 1 : 0.43)
-            VStack(alignment:.trailing,spacing:14) {
+            VStack(alignment:.trailing,spacing:8) {
                 Toggle("Enabled",isOn:Binding(get:{r.enabled},set:{enabled in
                     var rule = r; rule.enabled = enabled
                     if let date = rule.next(after:Date()) {
@@ -201,10 +234,11 @@ struct AlarmCard: View {
                         }
                     }
                     Button("Delete",systemImage:"trash",role:.destructive){deleting = a}
-                } label: { Image(systemName:"ellipsis").frame(width:44,height:32).foregroundStyle(.secondary) }
+                } label: { Image(systemName:"ellipsis").frame(width:44,height:36,alignment:.trailing).foregroundStyle(Color.secondary) }
+                .tint(.secondary)
                 .accessibilityLabel("Options for "+r.title)
             }
-        }.padding(20).background(Color.panel,in:RoundedRectangle(cornerRadius:22))
+        }.padding(.horizontal,18).padding(.vertical,14).background(Color.panel,in:RoundedRectangle(cornerRadius:18,style:.continuous))
     }
 }
 

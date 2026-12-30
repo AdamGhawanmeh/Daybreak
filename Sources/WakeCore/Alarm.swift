@@ -49,7 +49,9 @@ public struct Rule: Identifiable, Codable, Equatable, Sendable {
 public struct Signal: Identifiable, Codable, Sendable {
     public var id = UUID()
     public let date: Date
-    public init(_ date: Date) { self.date = date }
+    /// Pulled in after the app was left mid-mission. Withdrawn as soon as it returns.
+    public var relay: Bool?
+    public init(_ date: Date, relay: Bool? = nil) { self.date = date; self.relay = relay }
 }
 
 public struct Occurrence: Identifiable, Codable, Sendable {
@@ -60,6 +62,10 @@ public struct Occurrence: Identifiable, Codable, Sendable {
     public var checking = false
     public var checkAt: Date?
     public var skipped: Date?
+    /// Set once the wake-up mission is opened from the ringing screen.
+    public var engaged: Date?
+    /// Times the app was left while the mission was unfinished.
+    public var departures: Int?
     public var due: Date { signals[0].date }
     public var mission: Mission { rule.missions.indices.contains(stage) ? rule.missions[stage] : .none }
     public init(_ rule: Rule, at date: Date) {
@@ -96,22 +102,5 @@ extension Occurrence {
         var later = Occurrence(rule,at:date)
         later.skipped = due
         return later
-    }
-}
-
-extension Occurrence {
-    // Only top up a pending challenge when the app can execute.
-    public func replenished(at now: Date) -> Occurrence? {
-        guard rule.enabled, mission != .none, now >= due, rule.retrySeconds > 0 else {return nil}
-        var copy = self
-        let pending = signals.filter { $0.date > now }
-        guard pending.count < rule.retryCount else {return nil}
-        copy.signals = [signals[0]] + signals.dropFirst().filter { $0.date > now.addingTimeInterval(-300) }
-        var date = pending.last?.date ?? now
-        for _ in pending.count..<rule.retryCount {
-            date = date.addingTimeInterval(Double(rule.retrySeconds))
-            copy.signals.append(Signal(date))
-        }
-        return copy
     }
 }
