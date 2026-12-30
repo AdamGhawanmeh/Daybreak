@@ -92,7 +92,7 @@ struct MissionPicker: View {
             ScrollView {
                 LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:12) {
                     ForEach(Mission.allCases.filter{$0 != .none},id:\.self) { m in
-                        Button { rule.missions.append(m);dismiss() } label: {
+                        Button { rule.missions.append(m);rule.normalizeStages();dismiss() } label: {
                             VStack(alignment:.leading,spacing:14){
                                 Image(systemName:m.symbol).font(.title).foregroundStyle(m.color)
                                 Text(m.name).font(.headline).multilineTextAlignment(.leading).foregroundStyle(.white)

@@ -83,3 +83,22 @@ extension CoreTests {
         XCTAssertEqual(resumed.signals[1].date,now.addingTimeInterval(1060))
     }
 }
+
+extension CoreTests {
+    func testMixedStages() throws {
+        var rule = Rule()
+        rule.missions = [.math,.memory]
+        rule.stageRounds = [1,2]
+        rule.stageLevels = [7,3]
+        rule.normalizeStages()
+        var a = Occurrence(rule,at:now)
+        XCTAssertFalse(a.advance())
+        XCTAssertEqual(a.stage,1)
+        XCTAssertEqual(a.rule.level(at:a.stage),3)
+        XCTAssertFalse(a.advance())
+        XCTAssertTrue(a.advance())
+        var legacy = Rule()
+        legacy.normalizeStages()
+        XCTAssertEqual(legacy.rounds(at:0),3)
+    }
+}

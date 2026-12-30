@@ -6,12 +6,16 @@ dest = Path("App/Audio")
 dest.mkdir(exist_ok=True)
 rate = 22050
 rng = random.Random(170)
-for name in ("Pulse", "Beacon", "Noise"):
+for name in ("Pulse", "Beacon", "Noise", "Surf", "Breeze"):
     samples = array("h")
+    low = 0.0
     for i in range(8*rate):
         t=i/rate
         phase=t % (0.45 if name=="Pulse" else 1.1)
-        if name=="Noise":
+        if name in ("Surf","Breeze"):
+            low = 0.92*low + 0.08*rng.uniform(-1,1)
+            v = low*(0.44 + 0.28*math.sin(math.tau*t/8)) if name=="Surf" else low*0.5
+        elif name=="Noise":
             v = rng.uniform(-0.18,0.18)
         else:
             edge = max(0,min(1,phase*90,(0.26-phase)*40))

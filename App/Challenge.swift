@@ -21,10 +21,16 @@ struct Challenge: View {
             ScrollView {
                 VStack(spacing:20) {
                     if a.checking && now < a.due && !preview {
-                        Text("Wake Up Check").font(.title2.bold())
+                        VStack(spacing:20) {
+                            HStack {
+                                Text("Wake Up Check").font(.headline)
+                                Spacer()
+                                Text("In progress").font(.caption.bold()).foregroundStyle(.blue)
+                            }
                         Text("\(Int(ceil(a.due.timeIntervalSince(now))))").font(.system(size:72,weight:.bold)).monospacedDigit()
                         Text("Confirm you’re awake before the next alarm.").multilineTextAlignment(.center)
                         Button("Yes, I’m up!"){Task{await store.finish(a)}}.buttonStyle(Primary())
+                        }.padding(20).foregroundStyle(.black).background(.white,in:RoundedRectangle(cornerRadius:22)).padding(.top,90)
                     } else {
                         VStack(spacing:4) {
                             Text(now,style:.time).font(.system(size:a.mission == .none ? 72:32,weight:.bold,design:.rounded))
@@ -38,9 +44,9 @@ struct Challenge: View {
                             HStack {
                                 Label(a.mission.name,systemImage:a.mission.symbol).foregroundStyle(a.mission.color)
                                 Spacer()
-                                Text("\(a.progress+1) / \(a.rule.rounds)").monospacedDigit()
+                                Text("\(a.progress+1) / \(a.rule.rounds(at:a.stage))").monospacedDigit()
                             }.font(.headline)
-                            ProgressView(value:Double(a.stage*a.rule.rounds + a.progress+1),total:Double(a.rule.rounds*a.rule.missions.count))
+                            ProgressView(value:Double(a.progress+1),total:Double(a.rule.rounds(at:a.stage)))
                                 .tint(a.mission.color)
                             taskView
                             if !feedback.isEmpty {Text(feedback).foregroundStyle(.orange)}
@@ -55,7 +61,7 @@ struct Challenge: View {
             }.disabled(store.busy)
             .background { Color.night.ignoresSafeArea(); AlarmBackground(id:a.rule.id) }
             .toolbar {
-                if preview { Button("Close"){dismiss()} } else if a.mission.canEscape || (a.mission == .math && a.rule.difficulty >= 6) {
+                if preview { Button("Close"){dismiss()} } else if now >= a.due && (a.mission.canEscape || (a.mission == .math && a.rule.level(at:a.stage) >= 6)) {
                     Button("Emergency Escape"){escape = true}
                 }
             }
@@ -71,7 +77,14 @@ struct Challenge: View {
             } }
         }
     }
-    func passed() { if preview { dismiss();return }; Task { await store.passed(a) } }
+    func passed() {
+        if preview { dismiss();return }
+        Task {
+            while store.busy { try? await Task.sleep(for:.milliseconds(100)) }
+            guard store.active == a.id else {return}
+            await store.passed(a)
+        }
+    }
     @ViewBuilder var taskView: some View {
         switch a.mission {
         case .beat: Beat { passed() }
@@ -84,9 +97,9 @@ struct Challenge: View {
                 .onDisappear { motion.stop() }
                 .onChange(of:motion.done) { _, ok in if ok { passed() } }
         case .math:
-            Arithmetic(x:left*a.rule.difficulty,y:right*a.rule.difficulty,multiply:a.rule.difficulty >= 4,pass:passed)
+            Arithmetic(x:left*a.rule.level(at:a.stage),y:right*a.rule.level(at:a.stage),multiply:a.rule.level(at:a.stage) >= 4,pass:passed)
         case .memory:
-            GridMemory(level:a.rule.difficulty,pass:passed)
+            GridMemory(level:a.rule.level(at:a.stage),pass:passed)
         case .typing:
             Text(a.rule.phrase).font(.title.bold())
             TextField("Type the phrase",text:$input).textFieldStyle(.roundedBorder).autocorrectionDisabled()

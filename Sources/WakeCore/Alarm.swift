@@ -12,6 +12,20 @@ public struct Rule: Identifiable, Codable, Equatable, Sendable {
     public var weekdays: Set<Int> = []
     public var missions: [Mission] = [.math]
     public var rounds = 3, difficulty = 2
+    public var stageRounds: [Int]?
+    public var stageLevels: [Int]?
+    public func rounds(at i:Int) -> Int {
+        if let values = stageRounds, values.indices.contains(i) {return values[i]}
+        return rounds
+    }
+    public func level(at i:Int) -> Int {
+        if let values = stageLevels, values.indices.contains(i) {return values[i]}
+        return difficulty
+    }
+    public mutating func normalizeStages() {
+        stageRounds = missions.indices.map {rounds(at:$0)}
+        stageLevels = missions.indices.map {level(at:$0)}
+    }
     public var retrySeconds = 60, retryCount = 3
     public var checkMinutes = 0
     public var snoozeMinutes = 5, snoozeLimit = 0
@@ -55,7 +69,7 @@ public struct Occurrence: Identifiable, Codable, Sendable {
     }
     public mutating func advance() -> Bool {
         progress += 1
-        if progress >= rule.rounds { stage += 1; progress = 0 }
+        if progress >= rule.rounds(at:stage) { stage += 1; progress = 0 }
         return stage >= rule.missions.count
     }
     public func followup(now: Date) -> Occurrence? {

@@ -5,14 +5,14 @@ Baseline Alarmy iOS 26.45.0. Evidence comes from cached Swift types, protocol co
 | Reference behavior and evidence | Daybreak implementation | Remaining test or gap |
 |---|---|---|
 | AppDelegate, AlarmySceneDelegate, MainContainerViewController | SwiftUI tabs, restore pending occurrence | Onboarding and routing differ |
-| EditAlarmFeature, QuickAlarmFeature | CRUD, weekday choices, enable, fixed two-minute quick alarm | Multiple quick presets, memo and emoji options |
+| EditAlarmFeature, QuickAlarmFeature | CRUD, weekday choices, sorting, skip, duplication and additive quick alarms | Memo and emoji options |
 | AlarmService.reschedule, AlarmKitScheduler.scheduleNextAlarm | AlarmKit fixed alerts, local persistence | Recurrence after unattended missed day, travel, system alarm limits |
-| AlarmKitScheduler.cancelBackupAlarms, StopIntent | Separate signal IDs, bounded pre-scheduled retries | Measure handoff after Stop and system constraints |
+| AlarmKitScheduler.cancelBackupAlarms, StopIntent | Separate signal IDs, finite backups and foreground replenishment | Measure handoff after Stop and system constraints |
 | BackgroundSession, KeepAliveSchedulePolicy | OS alerts and foreground challenges | Does not depend on muted background playback. Check delivery when terminated |
 | EditSnoozeFeature | Limits and replacement fixed alerts | System countdown Live Activity absent |
-| Alarmy.MissionEntity, EditAlarmMissionFeature | Ordered tasks, rounds, difficulty and one-round previews | Per-task settings |
+| Alarmy.MissionEntity, EditAlarmMissionFeature | Ordered tasks, individual rounds, math and memory levels and previews | Sensor calibration |
 | MathMissionState, MathSymbolMissionView | Addition and multiplication | Operators, symbol mode and exact level curves |
-| MGMissionViewController, TypingMissionView | Digit recall and phrase copying | Match grid memory and text catalogs |
+| MGMissionViewController, TypingMissionView | Grid memory and phrase copying | Match difficulty curves and text catalogs |
 | ShakeMissionFeature, WalkingMissionViewController, SquatMissionViewController | Motion threshold, five-step counter, vertical motion | Calibrate and measure false positives |
 | BarcodeMissionViewController, PhotoMissionViewController | Local Vision decoding and feature prints | Camera orientation, low light and threshold tests |
 | ImageRecognitionFeature | Household hunt with Vision labels | Label availability and recognition accuracy |
@@ -23,7 +23,7 @@ Baseline Alarmy iOS 26.45.0. Evidence comes from cached Swift types, protocol co
 | RingtoneRecordingManager | Bundled independent pulse and beacon alerts | Import and recording as ringtones |
 | AlarmHistoryDomain.AlarmEvent | Local edit and completion history | Detailed ring analytics and trends |
 | RealmSleepModeHistory, RealmSleepSample, RealmSnore | Session durations, 7/30 day trends, optional local audio, loud sample count | Snore classification, sleep estimates, clip selection |
-| BedtimeReminderActivityController | Daily reminders and white noise | Reasks, timed mixes and more sounds |
+| BedtimeReminderActivityController | Daily reminders and three looping sounds | Reasks, timed mixes and more sounds |
 | AlarmyWidget.QuickAlarmEntryProvider, SleepAnalysisProvider | Optional next alarm widget and editor link | App Group provisioning, sleep controls |
 | SleepAnalysisLiveActivityWidget, AlarmKitLiveActivityWidget | Sleep timer Live Activity and Dynamic Island | Hardware, signing and countdown integration |
 | EditWallpaperCollectionFeature | Dark theme and local photo background | Video backgrounds |

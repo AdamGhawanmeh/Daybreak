@@ -57,6 +57,8 @@ struct Dashboard: View {
                 let first = store.demonstrate()
                 if demo == "math" {route = .preview(first)}
                 if demo == "editor" {route = .edit(first)}
+                if demo == "quick" {route = .quick}
+                if demo == "sleep" {tab = 1}
             }
         }
         #endif
@@ -83,6 +85,7 @@ struct Editor: View {
     @State private var time: Date
     @State private var preview: Occurrence?
     @State private var picker = false
+    @State private var samplePlayer: AVAudioPlayer?
     @State private var issue: String?
     private func validate() -> String? {
         if r.missions.contains(.photo) && !FileManager.default.fileExists(atPath:reference(r.id).path) {
@@ -103,6 +106,7 @@ struct Editor: View {
             rule.rounds = UserDefaults.standard.object(forKey:"roundDefault") as? Int ?? 3
             rule.retrySeconds = UserDefaults.standard.object(forKey:"retryDefault") as? Int ?? 60
         }
+        rule.normalizeStages()
         _r = State(initialValue:rule)
         _time = State(initialValue:old?.due ?? Rule().next(after:Date())!)
     }
@@ -120,6 +124,17 @@ struct Editor: View {
                                 Text("System").tag(String?.none)
                                 ForEach(["Pulse","Beacon"],id:\.self){Text($0).tag(Optional($0))}
                             }.pickerStyle(.inline)
+                            if let tone = r.tone {
+                                Button("Play / stop preview",systemImage:"play.circle.fill") {
+                                    if samplePlayer?.isPlaying == true {samplePlayer?.stop();return}
+                                    guard let url = Bundle.main.url(forResource:tone,withExtension:"wav") else {return}
+                                    do {
+                                        samplePlayer = try AVAudioPlayer(contentsOf:url)
+                                        samplePlayer?.volume = 0.5
+                                        samplePlayer?.play()
+                                    } catch {issue = error.localizedDescription}
+                                }
+                            }
                             Section("Sound Power Pack") {
                                 Toggle("30-second crescendo",isOn:Binding(get:{r.crescendo ?? false},set:{r.crescendo = $0}))
                                 Toggle("Speak time and label",isOn:Binding(get:{r.spoken ?? false},set:{r.spoken = $0}))
@@ -127,6 +142,8 @@ struct Editor: View {
                                 Text("Speech and crescendo run during the in-app challenge.").font(.caption)
                             }
                         }.navigationTitle("Sound")
+                        .onChange(of:r.tone){_,_ in samplePlayer?.stop()}
+                        .onDisappear {samplePlayer?.stop()}
                     } label: {LabeledContent("Sound",value:r.tone ?? "System")}
                     BackgroundPicker(id:r.id)
                     NavigationLink { Form { actions }.navigationTitle("Snooze & checks") } label:{
@@ -178,6 +195,7 @@ struct Editor: View {
     }
     private var missions: some View {
                 Section("Mission sequence") {
+                    if r.missions.count > 1 { EditButton() }
                     ForEach(Array(r.missions.enumerated()),id:\.offset) { i,m in
                         HStack {
                             Image(systemName:m.symbol).foregroundStyle(m.color)
@@ -186,14 +204,26 @@ struct Editor: View {
                             Button("Preview") {
                                 var sample = Occurrence(r,at:Date()); sample.stage = i; preview = sample
                             }.buttonStyle(.borderless)
-                            Button("Remove",systemImage:"minus.circle"){ r.missions.remove(at:i) }
+                            Button("Remove",systemImage:"minus.circle"){ r.stageRounds?.remove(at:i);r.stageLevels?.remove(at:i);r.missions.remove(at:i) }
                                 .labelStyle(.iconOnly).buttonStyle(.borderless)
                         }
-                    }.onMove { source, destination in r.missions.move(fromOffsets:source,toOffset:destination) }
+                        DisclosureGroup("\(r.rounds(at:i)) rounds") {
+                            Stepper("Rounds: \(r.rounds(at:i))",value:Binding(get:{r.rounds(at:i)},set:{ value in
+                                if r.stageRounds?.indices.contains(i) == true {r.stageRounds?[i] = value}
+                            }),in:1...50)
+                            if m == .math || m == .memory {
+                                Stepper("Difficulty: \(r.level(at:i))",value:Binding(get:{r.level(at:i)},set:{ value in
+                                    if r.stageLevels?.indices.contains(i) == true {r.stageLevels?[i] = value}
+                                }),in:1...7)
+                            }
+                        }.font(.subheadline)
+                    }.onMove { source, destination in
+                        r.stageLevels?.move(fromOffsets:source,toOffset:destination)
+                        r.stageRounds?.move(fromOffsets:source,toOffset:destination)
+                        r.missions.move(fromOffsets:source,toOffset:destination)
+                    }
                     Button("Add mission",systemImage:"plus.circle.fill"){picker = true}
                     if !r.missions.isEmpty {
-                        Stepper("Rounds per mission: \(r.rounds)",value:$r.rounds,in:1...50)
-                        Stepper("Difficulty: \(r.difficulty)",value:$r.difficulty,in:1...7)
                         if r.missions.contains(.typing) { TextField("Phrase",text:$r.phrase) }
                         if r.missions.contains(.barcode) { TextField("QR or barcode value",text:$r.code) }
                         if r.missions.contains(.hunt) {
@@ -211,7 +241,15 @@ struct Editor: View {
                 Section("After ringing") {
                     Stepper("Snoozes: \(r.snoozeLimit)",value:$r.snoozeLimit,in:0...10)
                     if r.snoozeLimit > 0 { Stepper("Snooze: \(r.snoozeMinutes) min",value:$r.snoozeMinutes,in:1...30) }
-                    Stepper(r.checkMinutes == 0 ? "Wake Up Check off" : "Check after \(r.checkMinutes) min",value:$r.checkMinutes,in:0...30)
+                    Picker("Wake Up Check",selection:$r.checkMinutes) {
+                        Text("Off").tag(0)
+                        ForEach(Set([1,3,5,7,10,r.checkMinutes]).filter{$0 > 0}.sorted(),id:\.self) { minute in
+                            Text("After \(minute) min").tag(minute)
+                        }
+                    }
+                    if r.checkMinutes > 0 {
+                        Text("Answer the silent prompt within a minute or the alarm rings again. Allow notifications to see the prompt.").font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
     }
 }

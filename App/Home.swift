@@ -2,9 +2,9 @@ import SwiftUI
 import WakeCore
 
 extension Color {
-    static let dawn = Color(red:0.99,green:0.19,blue:0.31)
-    static let night = Color(red:0.073,green:0.079,blue:0.104)
-    static let panel = Color(red:0.125,green:0.135,blue:0.17)
+    static let dawn = Color(red:252.0/255,green:49.0/255,blue:76.0/255)
+    static let night = Color(red:24.0/255,green:24.0/255,blue:27.0/255)
+    static let panel = Color(red:39.0/255,green:39.0/255,blue:42.0/255)
     static let sky = Color(red:0.37,green:0.78,blue:1)
 }
 extension Mission {

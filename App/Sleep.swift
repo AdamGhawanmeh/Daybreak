@@ -7,6 +7,7 @@ struct SleepView: View {
     @State private var audio = false
     @State private var recorder: AVAudioRecorder?
     @State private var player: AVAudioPlayer?
+    @State private var playing: String?
     @State private var loud = 0
     @State private var bedtime = Date()
     var current: Session? {store.data.sleep.first(where:{$0.end == nil})}
@@ -24,14 +25,11 @@ struct SleepView: View {
                     Button("Start sleep session",systemImage:"moon.fill"){Task{await begin()}}
                 }
                 Section("Sleep sounds") {
-                    Button("White noise · play or stop") {
-                        if player?.isPlaying == true {player?.stop();return}
-                        guard let url = Bundle.main.url(forResource:"Noise",withExtension:"wav") else {return}
-                        do {
-                            if recorder == nil { try AVAudioSession.sharedInstance().setCategory(.playback) }
-                            player = try AVAudioPlayer(contentsOf:url); player?.numberOfLoops = -1;player?.play()
-                        } catch {store.message = error.localizedDescription}
-                    }
+                    HStack(spacing:8) {
+                        noise("Noise","White noise","waveform",.indigo)
+                        noise("Surf","Surf","water.waves",.blue)
+                        noise("Breeze","Breeze","wind",.teal)
+                    }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
                 Section("Daily reminder") {
                     DatePicker("Bedtime",selection:$bedtime,displayedComponents:.hourAndMinute)
@@ -47,7 +45,7 @@ struct SleepView: View {
                                 if let file = s.file {
                                     Text("\(s.loudSeconds) loud samples · not a snore diagnosis").font(.caption)
                                     Button("Play / stop") {
-                                        if player?.isPlaying == true {player?.stop();return}
+                                        if player?.isPlaying == true {player?.stop();playing = nil;return}
                                         do { player = try AVAudioPlayer(contentsOf:URL.documentsDirectory.appending(path:file)); player?.play() }
                                         catch {store.message = error.localizedDescription}
                                     }
@@ -70,7 +68,27 @@ struct SleepView: View {
             recorder?.updateMeters()
             if let level = recorder?.averagePower(forChannel:0), level > -30 {loud += 1}
         }
-        .onChange(of:store.active){_,id in if id != nil {player?.stop(); if let s = current {end(s)}}}
+        .onChange(of:store.active){_,id in if id != nil {player?.stop(); playing = nil; if let s = current {end(s)}}}
+    }
+    private func noise(_ key:String,_ name:String,_ icon:String,_ color:Color) -> some View {
+        Button {
+            let stop = playing == key && player?.isPlaying == true
+            player?.stop(); playing = nil
+            guard !stop, let url = Bundle.main.url(forResource:key,withExtension:"wav") else {return}
+            do {
+                if recorder == nil {try AVAudioSession.sharedInstance().setCategory(.playback)}
+                player = try AVAudioPlayer(contentsOf:url)
+                player?.numberOfLoops = -1
+                if player?.play() == true {playing = key}
+            } catch {store.message = error.localizedDescription}
+        } label: {
+            VStack(spacing:14){
+                Image(systemName:playing == key ? "stop.circle.fill" : icon).font(.title)
+                Text(name).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75)
+            }.frame(maxWidth:.infinity,minHeight:110)
+            .background(LinearGradient(colors:[color.opacity(0.8),color.opacity(0.24)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:17))
+            .foregroundStyle(.white)
+        }.buttonStyle(.plain)
     }
     func begin() async {
         var s = Session(); loud = 0
