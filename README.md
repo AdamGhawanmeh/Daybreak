@@ -1,0 +1,23 @@
+# Daybreak
+
+A personal iPhone alarm prototype written in SwiftUI. Alarm definitions, pending challenges and session history live in a SQLite database on the phone. No account or service is needed for alarm execution. The app contains no subscription or ad SDK.
+
+**Keep a separate trusted alarm.** This is an unsigned test build. The phone, signing profile, locked screen and overnight behavior have not been tested. System Stop can silence the current alert. Retries are finite. The app schedules the next repeat after completion, so leaving an occurrence unfinished can prevent subsequent days from ringing.
+
+## Install a test build
+
+1. Open [iOS Actions](https://github.com/AdamGhawanmeh/Daybreak/actions/workflows/ios.yml). Use a successful run with the permission verification and simulator smoke steps. Download Daybreak-unsigned and extract the ZIP. On Linux run `sha256sum -c Daybreak.sha256` beside the IPA.
+2. Import Daybreak.ipa into the FlareStore app. Sign on the phone with the existing Basic profile and install. Keep the certificate, provisioning file and password private. Keep the same bundle ID and signing identity for updates. Do not uninstall to update without accounting for local data loss.
+3. Open the app. Choose the two-minute quick alarm and allow alarm access. Verify the signal count and lock the phone. Run [the test card](DEVICE.md) during the day.
+4. Only after trying the base version, test DaybreakWidgets.ipa. It uses the same app ID, so this is an update. Keep the nested extension enabled. The widget uses group.com.adamghawanmeh.daybreak only if the signed app and extension both have access. Otherwise it links into the editor without showing shared data. The profile may require a different registered group. A certificate alone cannot register one.
+5. Verify expiration in the signing app. Renew before expiration and retest after any signing change. Losing the signing identity can prevent launch or access to existing data.
+
+## Source and testing
+
+Run `swift test` with Swift 6 and Foundation. A macOS runner with Xcode 26 or later and XcodeGen runs `bash scripts/build.sh Daybreak` or `bash scripts/build.sh DaybreakWidgets` followed by `bash scripts/smoke.sh`. The packaging script synthesizes original signals and noise, generates the Xcode project, builds the simulator and device versions, and checks the unsigned archive. Inspect the simulator screenshot before accepting a build.
+
+- Sources/WakeCore owns calendar calculations, retry schedules, wake checks, snooze limits and mission progress.
+- App/Store.swift persists state before registration and queues old IDs for cleanup. The retry button attempts outstanding registration and cancellation. Use it if the schedule is incomplete. A failed edit can leave old alarms pending or a replacement unregistered.
+- App/Challenge.swift and App/Beat.swift evaluate missions. Motion thresholds, photo similarity, classification and English speech timing are experimental. Use a reachable target. Low-difficulty math, typing, memory, steps and shake have no emergency escape.
+- App/Sleep.swift records optional local audio for up to 12 hours. The loudness count is sampled by an app timer, which can pause in the background. It is not snore detection. Record only with consent. Deleting a sleep session removes its audio. Reference photos persist separately.
+- [Coverage](COVERAGE.md) tracks known differences from the reference. Original code and assets are excluded.
