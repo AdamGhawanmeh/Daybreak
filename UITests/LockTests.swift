@@ -20,12 +20,32 @@ final class LockTests: XCTestCase {
             if allow.waitForExistence(timeout:1) { capture("permission"); allow.tap(); allowed += 1; if allowed == 2 { return } }
         }
     }
-    private func registeredSignals() -> Int {
-        app.tabBars.buttons["Settings"].tap()
-        let row = app.descendants(matching:.any)["registered"]
+    private func count(_ id: String) -> Int {
+        let tab = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(tab.waitForExistence(timeout:5))
+        tab.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout:5))
+        let row = app.descendants(matching:.any)[id]
         for _ in 0..<4 where !row.exists { app.swipeUp() }
         XCTAssertTrue(row.waitForExistence(timeout:5))
         return Int((row.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? row.label.filter(\.isNumber)) ?? -1
+    }
+    private func expectSignals(_ expected: Int,_ reason: String) {
+        // Cancellation runs right after the screen changes.
+        let end = Date().addingTimeInterval(6)
+        while count("registered") != expected && Date() < end { Thread.sleep(forTimeInterval:0.5) }
+        XCTAssertEqual(count("registered"),expected,reason)
+        XCTAssertEqual(count("strays"),0,"no alert without an alarm")
+    }
+    private func deleteAlarm() {
+        app.tabBars.buttons["Alarm"].tap()
+        app.buttons["Options for Seeded alarm"].tap()
+        Thread.sleep(forTimeInterval:2.5) // The clock keeps ticking under an open menu.
+        app.buttons["Delete"].tap()
+        let confirm = app.alerts.buttons["Delete"]
+        XCTAssertTrue(confirm.waitForExistence(timeout:5))
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["Set your first alarm"].waitForExistence(timeout:5))
     }
     /// The AlarmKit alert outside the app. The reminder banner says "not finished" and does not count.
     private func waitForSystemAlert(_ timeout: TimeInterval) -> Bool {
@@ -47,7 +67,7 @@ final class LockTests: XCTestCase {
         app.launchEnvironment["DAYBREAK_RETRY"] = "300" // An alert soon after leaving can only be the one pulled in close.
         app.launch()
         allowPrompts(12)
-        XCTAssertEqual(registeredSignals(),4,"the alarm and three backups are registered with AlarmKit")
+        expectSignals(12,"the alarm, three retries and eight reserves are registered with AlarmKit")
         let begin = app.buttons["Start mission"]
         XCTAssertTrue(begin.waitForExistence(timeout:60),"the alarm takes over at its due time")
         capture("ringing")
@@ -72,7 +92,7 @@ final class LockTests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["How do you feel?"].waitForExistence(timeout:8))
         capture("finished")
-        XCTAssertEqual(registeredSignals(),0,"finishing cancels every backup")
+        expectSignals(0,"finishing cancels every backup")
         capture("backups-cancelled")
         app.terminate()
         app.launch()
@@ -96,6 +116,51 @@ final class LockTests: XCTestCase {
         app.launchEnvironment = [:]
         app.launch()
         XCTAssertTrue(app.staticTexts["question"].waitForExistence(timeout:8))
+    }
+
+    /// Yesterday was never finished. Today must ring anyway, without the app, and replace it.
+    func testUnfinishedDayDoesNotBlockTheNext() {
+        app.launchEnvironment["DAYBREAK_SEED"] = "40"
+        app.launchEnvironment["DAYBREAK_DAILY"] = "1"
+        app.launchEnvironment["DAYBREAK_UNFINISHED"] = "1"
+        app.launchEnvironment["DAYBREAK_RETRY"] = "300" // Yesterday's retries stay minutes away.
+        app.launch()
+        allowPrompts(8)
+        XCTAssertTrue(app.staticTexts["2 / 2"].waitForExistence(timeout:5),"yesterday is still locked")
+        capture("yesterday")
+        app.terminate()
+        XCTAssertTrue(waitForSystemAlert(110),"today rings although yesterday was never finished")
+        capture("today-rings")
+        app.launchEnvironment = [:]
+        app.launch()
+        let begin = app.buttons["Start mission"]
+        XCTAssertTrue(begin.waitForExistence(timeout:8),"today starts from the ringing screen")
+        capture("today")
+        begin.tap()
+        XCTAssertTrue(app.staticTexts["1 / 2"].waitForExistence(timeout:5),"yesterday's progress does not carry over")
+        solve()
+        XCTAssertTrue(app.staticTexts["2 / 2"].waitForExistence(timeout:5))
+        solve()
+        XCTAssertTrue(app.staticTexts["How do you feel?"].waitForExistence(timeout:8))
+        // Tomorrow has the alarm, 3 retries and 8 reserves. The day after has 4 alerts, the next six days 1 each.
+        expectSignals(22,"only the coming days remain")
+        app.tabBars.buttons["Report"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS 'Not finished'")).firstMatch.waitForExistence(timeout:5))
+        deleteAlarm()
+        expectSignals(0,"deleting a repeating alarm cancels all of its days")
+    }
+
+    func testLimitedRoomKeepsTheMostImportantAlerts() {
+        app.launchEnvironment["DAYBREAK_SEED"] = "900"
+        app.launchEnvironment["DAYBREAK_DAILY"] = "1"
+        app.launchEnvironment["DAYBREAK_CEILING"] = "7"
+        app.launch()
+        allowPrompts(12)
+        expectSignals(7,"alerts stay within the limit")
+        app.tabBars.buttons["Alarm"].tap()
+        XCTAssertFalse(app.staticTexts["Incomplete · Retry in Settings"].exists,"dropping reserves is not a failure")
+        deleteAlarm()
+        expectSignals(0,"nothing is left behind")
     }
 
     func testNightDetail() {

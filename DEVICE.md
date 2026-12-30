@@ -11,6 +11,10 @@ Target iPhone 17, iOS 27.3.1, FlareStore Basic. Use a separate backup alarm. All
 | Force close | Start math and swipe Daybreak away. The next system alert should come within the retry interval plus 15 seconds. Reopen: same round. Finish: nothing rings afterwards. |
 | Muted media volume | Turn media volume to zero during a mission. Backups should keep ringing on schedule. |
 | Overnight keep-alive | Set an alarm 8 hours out with Stay ready on. Record battery use and compare a night with it off. |
+| Next day | Set a daily mission alarm. Let it ring, press Stop and force close Daybreak. Tomorrow it should ring on time. Open it: round 1, and yesterday listed as Not finished in Report. |
+| Long force close | Force close during a mission and wait 45 minutes. Record every alert: retries first, then about every 5 minutes. Finish and confirm Unmatched signals is 0. |
+| Many alarms | Turn on five or more daily mission alarms. Record Registered signals and any warning in Settings. |
+| Movement | Run two nights with Movement on, one on the mattress and one on a nightstand. The second should report that no movement reached the phone. |
 | Cancellation | Edit time, disable, re-enable and delete. No retired alert rings. Repeat with a second unrelated alarm scheduled. |
 | Wake Up Check | Set 1 minute, allow notifications. Solve math. Acknowledge the prompt before the next minute. Repeat without acknowledgment and verify the new alert. |
 | Snooze | Limit to one. Confirm the next alert moves and a second snooze is unavailable. |

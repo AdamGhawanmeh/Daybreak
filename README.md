@@ -2,7 +2,7 @@
 
 A personal iPhone alarm prototype written in SwiftUI. Alarm definitions, pending challenges and session history live in a SQLite database on the phone. No account or service is needed for alarm execution. The app contains no subscription or ad SDK.
 
-**Keep a separate trusted alarm.** This is an unsigned test build. The phone, signing profile, locked screen and overnight behavior have not been tested. System Stop can silence the current alert. After a force close only the retries already registered can ring. See [version 0.4](V04.md) for changes. The app schedules the next repeat after completion, so leaving an occurrence unfinished can prevent subsequent days from ringing.
+**Keep a separate trusted alarm.** This is an unsigned test build. The phone, signing profile, locked screen and overnight behavior have not been tested. System Stop can silence the current alert. After a force close only the retries already registered can ring. See [version 0.5](V05.md) for changes. Repeating alarms are registered for their next 7 scheduled days, so open the app at least once a week.
 
 ## Install a test build
 
@@ -18,7 +18,8 @@ Run `swift test` with Swift 6 and Foundation. A macOS runner with Xcode 26 or la
 
 - Sources/WakeCore owns calendar calculations, retry schedules, wake checks, snooze limits and mission progress.
 - Sources/WakeCore/Ringing.swift derives the ringing phase, backup schedule, audio handoff and keep-alive decision as pure functions. App/Ringing.swift applies them.
-- App/Store.swift persists state before registration, runs alarm operations one at a time and queues old IDs for cleanup. The retry button attempts outstanding registration and cancellation. Use it if the schedule is incomplete. A failed edit can leave old alarms pending or a replacement unregistered.
+- Sources/WakeCore/Schedule.swift plans the coming days, ends unfinished ones and ranks alerts when space is limited.
+- App/Store.swift persists state before registration, runs alarm operations one at a time and reconciles AlarmKit with the saved alarms. The retry button attempts outstanding registration and cancellation. Use it if the schedule is incomplete. A failed edit can leave old alarms pending or a replacement unregistered.
 - App/Challenge.swift and App/Beat.swift evaluate missions. Motion thresholds, photo similarity, classification and English speech timing are experimental. Use a reachable target. Low-difficulty math, typing, memory, steps and shake have no emergency escape.
 - App/Sleep.swift records optional local audio for up to 12 hours. An app timer keeps the loudest reading of each minute. Minutes it misses are marked as missing. Sources/WakeCore/SleepAnalysis.swift separates quiet from noisy minutes. It does not detect snoring or sleep stages. Record only with consent. Deleting a sleep session removes its audio. Reference photos persist separately.
 - [Coverage](COVERAGE.md) tracks known differences from the reference. Original code and assets are excluded.

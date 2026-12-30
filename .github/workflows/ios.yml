@@ -40,17 +40,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [testMissionSurvivesLeavingAndForceClose, testBackupRingsAfterForceClose, testNightDetail]
+        include:
+          - { name: leaving, tests: testMissionSurvivesLeavingAndForceClose }
+          - { name: force-close, tests: testBackupRingsAfterForceClose }
+          - { name: next-day, tests: testUnfinishedDayDoesNotBlockTheNext }
+          - { name: limits-and-reports, tests: testLimitedRoomKeepsTheMostImportantAlerts testNightDetail }
     runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - name: Drive the app in the simulator
-        run: bash scripts/lock.sh ${{ matrix.test }}
+        run: bash scripts/lock.sh ${{ matrix.tests }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: evidence-${{ matrix.test }}
+          name: evidence-${{ matrix.name }}
           path: build/lock/
           retention-days: 7
