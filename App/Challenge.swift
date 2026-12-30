@@ -83,7 +83,10 @@ struct Challenge: View {
             if !preview && (a.departures ?? 0) > 0 { unfinished }
             VStack(spacing:8) {
                 HStack {
-                    Label(a.mission.name,systemImage:a.mission.symbol).foregroundStyle(a.mission.color)
+                    Label(a.mission.name,systemImage:a.mission.symbol).foregroundStyle(a.mission.color).id(a.stage).transition(.opacity)
+                    if a.rule.missions.count > 1 {
+                        Text("Mission \(a.stage+1) of \(a.rule.missions.count)").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                    }
                     Spacer()
                     Text("\(a.progress+1) / \(a.rule.rounds(at:a.stage))").monospacedDigit().contentTransition(.numericText()).accessibilityIdentifier("round")
                 }.font(.headline)
@@ -198,13 +201,15 @@ struct Escape: View {
     }
     var body: some View {
         let count = (store.data.escapeMonth == month ? store.data.escapes : 0) + 1
-        VStack(spacing:24) {
-            Text("Emergency Escape").font(.title)
+        VStack(spacing:16) {
+            Image(systemName:"figure.run").font(.system(size:44)).foregroundStyle(Color.dawn).frame(width:96,height:96).background(Color.dawn.opacity(0.14),in:Circle())
+            Text("Emergency Escape").font(.title2.bold())
             if taps < 10 {
-                Button("Tap \(10-taps) more times"){taps += 1}
+                Text("This ends the alarm without the mission.").font(.subheadline).foregroundStyle(.secondary)
+                Button { taps += 1 } label: { Text("Tap \(10-taps) more times").contentTransition(.numericText(countsDown:true)) }.buttonStyle(Primary())
             } else {
-                Text(pledge)
-                TextField("Type the pledge",text:$entry,axis:.vertical).textFieldStyle(.roundedBorder)
+                Text(pledge).font(.headline).multilineTextAlignment(.center)
+                TextField("Type the pledge",text:$entry,axis:.vertical).padding(14).background(Color.panel,in:RoundedRectangle(cornerRadius:13))
                 Button("Confirm \(completed+1) of \(count)") {
                     completed += 1; entry = ""
                     if completed >= count {
@@ -213,9 +218,10 @@ struct Escape: View {
                             Task { await store.finish(a,escaped:true) }
                         } catch { store.message = error.localizedDescription }
                     }
-                }.disabled(entry != pledge || store.busy)
+                }.buttonStyle(Primary()).disabled(entry != pledge || store.busy).opacity(entry == pledge ? 1 : 0.45)
             }
-        }.buttonStyle(.borderedProminent).padding()
+        }.padding(24).frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.night)
+        .animation(.snappy(duration:0.2),value:taps).presentationDetents([.medium,.large])
     }
 }
 

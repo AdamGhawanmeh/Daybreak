@@ -18,8 +18,9 @@ final class CoreTests: XCTestCase {
     func testSignalsAndPersistence() throws {
         var r = Rule(); r.missions = [.math,.typing]; r.rounds = 2
         var a = Occurrence(r,at:now)
-        XCTAssertEqual(a.signals.map{$0.date.timeIntervalSince(now)},[0,60,120,180])
-        XCTAssertEqual(Set(a.signals.map(\.id)).count,4)
+        XCTAssertEqual(a.signals.filter{$0.reserve != true}.map{$0.date.timeIntervalSince(now)},[0,60,120,180])
+        XCTAssertEqual(a.signals.filter{$0.reserve == true}.map{$0.date.timeIntervalSince(now)},(1...8).map{180+Double($0)*300})
+        XCTAssertEqual(Set(a.signals.map(\.id)).count,12)
         XCTAssertFalse(a.advance()); XCTAssertFalse(a.advance())
         a = try JSONDecoder().decode(Occurrence.self,from:JSONEncoder().encode(a))
         XCTAssertEqual(a.mission,.typing)
@@ -43,7 +44,7 @@ extension CoreTests {
         rule.missions = [.beat,.hunt]
         rule.retryCount = 8
         let occurrence = Occurrence(rule,at:now)
-        XCTAssertEqual(occurrence.signals.count,9)
+        XCTAssertEqual(occurrence.signals.filter{$0.reserve != true}.count,9)
         XCTAssertTrue(occurrence.mission.canEscape)
     }
     func testWeekdayRollover() {

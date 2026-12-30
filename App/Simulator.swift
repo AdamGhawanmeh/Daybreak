@@ -29,7 +29,8 @@ extension AlarmStore {
             var levels = (0..<minutes).map { 18 + ($0*7 + back*3) % 9 }
             for i in 0..<(12 + back) { levels[i] = 45 + i % 20 }
             for wake in stride(from:90 + back*11,to:minutes-10,by:105) { for i in 0..<(5 + back % 4) { levels[wake+i] = 44 + (i*11) % 35 } }
-            return Session(start:start,end:start.addingTimeInterval(Double(minutes*60)),levels:back == 5 ? nil : levels)
+            let movement = levels.enumerated().map { i,level in level > 43 ? 4 + i*7 % 22 : i % 41 == 0 ? 1 : 0 }
+            return Session(start:start,end:start.addingTimeInterval(Double(minutes*60)),levels:back == 5 ? nil : levels,movement:back == 5 ? nil : movement)
         }
         registered = Set(rows.flatMap { $0.signals.map(\.id) })
         return rows[0]
@@ -37,10 +38,25 @@ extension AlarmStore {
     /// UI tests only: a real, persisted and registered alarm a given number of seconds away.
     func seedFromEnvironment() async {
         guard let text = ProcessInfo.processInfo.environment["DAYBREAK_SEED"], let delay = Double(text), data.alarms.isEmpty else { return }
+        let environment = ProcessInfo.processInfo.environment
+        if let ceiling = environment["DAYBREAK_CEILING"].flatMap(Int.init) { limitForTesting(ceiling) }
         var rule = Rule()
         rule.title = "Seeded alarm"; rule.rounds = 2
-        rule.retrySeconds = ProcessInfo.processInfo.environment["DAYBREAK_RETRY"].flatMap(Int.init) ?? 60
-        await replace(nil,with:Occurrence(rule,at:Date().addingTimeInterval(delay)),event:"Seeded")
+        rule.retrySeconds = environment["DAYBREAK_RETRY"].flatMap(Int.init) ?? 60
+        guard environment["DAYBREAK_DAILY"] != nil else {
+            await replace(nil,with:Occurrence(rule,at:Date().addingTimeInterval(delay)),event:"Seeded")
+            return
+        }
+        // Repeating alarms start on a whole minute.
+        let calendar = Calendar.current, minute = calendar.dateInterval(of:.minute,for:Date().addingTimeInterval(delay))!.end
+        rule.weekdays = Set(1...7)
+        rule.hour = calendar.component(.hour,from:minute); rule.minute = calendar.component(.minute,from:minute)
+        var a = Occurrence(rule,at:minute)
+        if environment["DAYBREAK_UNFINISHED"] != nil {
+            a = Occurrence(rule,at:calendar.date(byAdding:.day,value:-1,to:minute)!)
+            a.engaged = a.due; a.progress = 1
+        }
+        await replace(nil,with:a,event:"Seeded")
     }
 }
 #endif

@@ -59,9 +59,10 @@ struct SettingsPage: View {
                     Toggle("Stay ready in the background",isOn:$keepAlive)
                     Text("Plays silence when an alarm is due within 12 hours, so Daybreak can keep ringing after a system alert is stopped. Uses some battery. Pauses below 15% unless charging.").font(.footnote).foregroundStyle(.secondary)
                     LabeledContent("Registered signals",value:String(store.registered.count)).accessibilityElement(children:.combine).accessibilityIdentifier("registered")
+                    LabeledContent("Unmatched signals",value:String(store.strays)).accessibilityElement(children:.combine).accessibilityIdentifier("strays")
                     Button("Verify and retry schedules",systemImage:"arrow.clockwise"){Task{await store.repair()}}.disabled(store.busy)
                     Link("Open iOS settings",destination:URL(string:UIApplication.openSettingsURLString)!)
-                    Text("Stopping the system alert does not finish a mission. Closing the app leaves a limited number of retries. Complete each repeating alarm to schedule its next day. Keep a separate backup while testing.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Stopping the system alert does not finish a mission. Each alarm has quick retries and then one alert every 5 minutes. Repeating alarms are set for the next 7 scheduled days, finished or not. When many alarms are on, iOS may accept fewer, and the nearest alarms come first. Keep a separate backup while testing.").font(.footnote).foregroundStyle(.secondary)
                 }.listRowBackground(Color.panel)
                 Section("Privacy") {
                     Text("History, photos and recordings stay in this app’s local storage. No sign-in is required.")

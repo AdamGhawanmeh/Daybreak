@@ -213,7 +213,7 @@ struct AlarmCard: View {
                         }
                         Text(schedule).foregroundStyle(.secondary).lineLimit(2)
                     }.font(.footnote.weight(.medium))
-                    if r.enabled && a.signals.contains(where:{$0.date > now && !store.registered.contains($0.id)}) {
+                    if store.isIncomplete(a,now:Date()) {
                         Label("Incomplete · Retry in Settings",systemImage:"exclamationmark.triangle.fill").font(.caption).foregroundStyle(.yellow)
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())

@@ -3,7 +3,7 @@ import WidgetKit
 import ActivityKit
 private var published: [Date]?
 @MainActor func publishWidget(_ ledger:Ledger) {
-    let dates = ledger.alarms.filter{$0.rule.enabled}.map(\.due)
+    let dates = ledger.alarms.filter{$0.rule.enabled}.flatMap { [$0.due] + ($0.upcoming ?? []).map(\.due) }.sorted()
     // State is saved every minute while sleeping. Only spend a widget reload when the schedule changes.
     guard dates != published else {return}
     published = dates

@@ -25,36 +25,62 @@ import UserNotifications
     }
 }
 
+/// Redraws its content on each clock tick. Keep it around the views that show time: a redraw every second above
+/// a menu or picker rebuilds it while it is open, and taps are lost.
+struct Ticking<Content: View>: View {
+    @ObservedObject private var conductor = Conductor.shared
+    @ViewBuilder let content: (Date)->Content
+    var body: some View { content(conductor.now) }
+}
+extension Date {
+    /// Unchanged for a whole minute, so views given this value are not redrawn every second.
+    var minute: Date { Date(timeIntervalSinceReferenceDate:(timeIntervalSinceReferenceDate/60).rounded(.down)*60) }
+}
+
 struct Dashboard: View {
     @EnvironmentObject var store: AlarmStore
-    @ObservedObject private var conductor = Conductor.shared
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var route: Route?
     @State private var tab = 0
+    @State private var finished = false
     var body: some View {
-        let now = conductor.now
         ZStack {
             TabView(selection:$tab) {
-                Home(route:$route,now:now).tag(0).tabItem{Label("Alarm",systemImage:"alarm.fill")}
+                Ticking { Home(route:$route,now:$0.minute) }.tag(0).tabItem{Label("Alarm",systemImage:"alarm.fill")}
                 SleepView().tag(1).tabItem{Label("Sleep",systemImage:"moon.stars.fill")}
-                TodayView(tab:$tab,now:now).tag(2).tabItem{Label("Today",systemImage:"sun.max.fill")}
+                Ticking { TodayView(tab:$tab,now:$0.minute) }.tag(2).tabItem{Label("Today",systemImage:"sun.max.fill")}
                 ReportPage().tag(3).tabItem{Label("Report",systemImage:"chart.bar.fill")}
                 SettingsPage().tag(4).tabItem{Label("Settings",systemImage:"gearshape.fill")}
-            }.disabled(store.active != nil).accessibilityHidden(store.active != nil)
+            }.disabled(store.active != nil).accessibilityHidden(store.active != nil || finished)
             .sheet(item:$route){ item in
                 switch item {
                 case .quick: Quick()
                 case .add: Editor(old:nil)
                 case .edit(let a): Editor(old:a)
-                case .preview(let a): Challenge(a:a,now:now,preview:true)
+                case .preview(let a): Ticking { Challenge(a:a,now:$0,preview:true) }
                 }
             }
             if let a = store.current {
-                Challenge(a:a,now:now).id(a.id).zIndex(1)
-                    .transition(still ? .opacity : .asymmetric(insertion:.opacity.combined(with:.scale(scale:1.04)),removal:.move(edge:.bottom)))
+                Ticking { Challenge(a:a,now:$0) }.id(a.id).zIndex(1)
+                    .transition(still ? .opacity : .opacity.combined(with:.scale(scale:1.04)))
+            }
+            // Shown after the alarm is already finished, so it cannot hold up the cancellation of its alerts.
+            if finished && store.active == nil {
+                VStack(spacing:16) {
+                    Image(systemName:"checkmark.circle.fill").font(.system(size:84)).foregroundStyle(.mint)
+                    Text("Alarm complete").font(.title2.bold())
+                }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.night).zIndex(2)
+                .contentShape(Rectangle()).onTapGesture { finished = false }
+                .transition(.opacity).accessibilityElement(children:.combine)
             }
         }
-        .animation(.smooth(duration:0.4),value:store.active)
+        .animation(.smooth(duration:0.4),value:store.active).animation(.smooth(duration:0.35),value:finished)
+        .sensoryFeedback(.success,trigger:finished) { _,now in now }
+        .task(id:finished) {
+            guard finished else { return }
+            try? await Task.sleep(for:.milliseconds(1100))
+            finished = false
+        }
         #if targetEnvironment(simulator)
         .task {
             if let demo = ProcessInfo.processInfo.environment["DAYBREAK_DEMO"] {
@@ -70,7 +96,7 @@ struct Dashboard: View {
         }
         #endif
         .onChange(of:store.completed) { _, completed in
-            if completed { tab = 2; store.completed = false }
+            if completed { tab = 2; finished = true; store.completed = false }
         }
         .onOpenURL { url in if url.host == "quick" && store.active == nil {tab = 0; route = .quick} }
         .onChange(of:store.active) { _, value in if value != nil { route = nil } }

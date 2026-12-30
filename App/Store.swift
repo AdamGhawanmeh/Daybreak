@@ -41,19 +41,21 @@ struct Session: Identifiable, Codable {
     var file: String?
     /// Loudest reading of each minute, 0...100. See SleepAnalysis.
     var levels: [Int]?
+    /// Seconds of movement in each minute, 0...60.
+    var movement: [Int]?
 }
 struct Ledger: Codable {
     var alarms: [Occurrence] = []
+    /// Unused since 0.5. Still written so that 0.4 can read this database.
     var retired: [Occurrence] = []
     var history: [String] = []
     var sleep: [Session] = []
     var escapeMonth = "", escapes = 0
-    /// Registered alerts still to be cancelled. Kept until the system accepts the cancellation.
-    var withdrawn: [UUID]?
 }
 enum Problem: String, LocalizedError {
     case database = "Cannot access alarm storage. Check free space."
     case denied = "Enable Alarm access in Settings before scheduling."
+    case full = "iOS has no room for this alarm. Remove other alarms and retry."
     case partial = "One or more signals are missing. Retry or use another alarm."
     var errorDescription: String? { rawValue }
 }
@@ -98,6 +100,15 @@ final class Database {
     /// Simulator previews: no SQLite writes, no system alarms.
     var isolated = false
     private(set) var alerting = Set<UUID>()
+    /// Alerts in the system that belong to no alarm. Reconciling should leave none.
+    @Published private(set) var strays = 0
+    #if targetEnvironment(simulator)
+    func limitForTesting(_ value: Int) { capacity = value }
+    #endif
+    /// Alerts chosen for registration by the last reconcile.
+    private var wanted = Set<UUID>()
+    /// Lowered when iOS refuses an alert. Starts over at each launch.
+    private var capacity = Roster.ceiling
     private(set) var noticesUntil = Date.distantPast
     /// Set after a failed registration so a denied permission is not retried every second.
     private(set) var renewAfter = Date.distantPast
@@ -138,13 +149,32 @@ final class Database {
     }
     func stopped(_ signal: String) async {
         Conductor.shared.start()
+        tick() // A new day takes over here before its alert is looked up.
         select(signal)
-        tick()
         if let a = current, a.rule.missions.isEmpty, a.phase(at:Date()) == .ringing,
            a.signals.contains(where: { $0.id.uuidString == signal }) { await finish(a) }
         Conductor.shared.beat()
     }
+    /// An unfinished day must not hold back the next one. Also stocks alarms saved by older versions.
+    private func maintain(_ now: Date) {
+        var alarms = data.alarms, ended: [Occurrence] = [], changed = false
+        for i in alarms.indices {
+            if let next = alarms[i].rolled(at:now) { ended.append(alarms[i]); alarms[i] = next; changed = true }
+            if let next = alarms[i].stocked(at:now) { alarms[i] = next; changed = true }
+        }
+        guard changed else { return }
+        do {
+            try update { ledger in
+                ledger.alarms = alarms
+                for a in ended { ledger.history.insert("\(now.formatted()) · Not finished · \(a.rule.title)",at:0) }
+            }
+        } catch { message = error.localizedDescription; return }
+        if ended.contains(where:{$0.id == active}) { active = nil; noticesUntil = .distantPast }
+        clearNotifications(ended.map(\.id))
+        Task { await sync() }
+    }
     func tick(_ now: Date = Date()) {
+        maintain(now)
         if let a = current, a.phase(at:now) != .scheduled { return }
         let next = data.alarms.filter { $0.phase(at:now) != .scheduled }.min { $0.due < $1.due }?.id
         if active != next { active = next }
@@ -156,76 +186,116 @@ final class Database {
             let ids = Set(alarms.map(\.id))
             if registered != ids { registered = ids }
             alerting = Set(alarms.filter { $0.state == .alerting }.map(\.id))
+            let extra = ids.subtracting(Roster.owned(data.alarms)).count
+            if strays != extra { strays = extra }
         } catch {
             if !registered.isEmpty { message = error.localizedDescription }
             registered = []; alerting = []
         }
         tick()
     }
-    private func schedule(_ a: Occurrence) async throws {
-        guard a.rule.enabled, !isolated else { return }
-        if manager.authorizationState != .authorized {
-            guard try await manager.requestAuthorization() == .authorized else { throw Problem.denied }
+    /// True when an alert that should be registered is not.
+    func isIncomplete(_ a: Occurrence, now: Date) -> Bool {
+        guard a.rule.enabled else { return false }
+        return a.signals.enumerated().contains { i,s in s.date > now && !registered.contains(s.id) && (i == 0 || wanted.contains(s.id)) }
+    }
+    /// Makes the system match the ledger: strays go first, then the least important alerts if space is short, then new alerts are
+    /// added in order of importance. Safe to repeat, and safe to interrupt at any point.
+    private func reconcile(asking: Bool = false) async throws {
+        guard !isolated, db != nil else { return }
+        for _ in 0..<4 {
+            let now = Date()
+            var live = Dictionary(uniqueKeysWithValues:try manager.alarms.map { ($0.id,$0.state) })
+            let owned = Roster.owned(data.alarms)
+            // A refusal here is found again next time, because the alert is still a stray.
+            for (id,state) in live where !owned.contains(id) {
+                if (try? state == .alerting ? manager.stop(id:id) : manager.cancel(id:id)) != nil { live[id] = nil }
+            }
+            let ranked = Roster.ranked(data.alarms,at:now)
+            guard !ranked.isEmpty else { wanted = []; return }
+            if manager.authorizationState != .authorized {
+                guard asking, try await manager.requestAuthorization() == .authorized else { throw Problem.denied }
+            }
+            let chosen = ranked.prefix(capacity)
+            wanted = Set(chosen.map(\.signal.id))
+            for alert in ranked.dropFirst(capacity) where live[alert.signal.id] == .scheduled {
+                if (try? manager.cancel(id:alert.signal.id)) != nil { live[alert.signal.id] = nil }
+            }
+            var refused = false, failure: Error?
+            for alert in chosen where live[alert.signal.id] == nil && alert.signal.date > Date() {
+                do { try await register(alert) }
+                catch AlarmManager.AlarmError.maximumLimitReached { refused = true; break }
+                catch { failure = failure ?? error } // One bad alert must not cost the others.
+            }
+            guard refused else {
+                if let failure { throw failure }
+                return
+            }
+            // Fit within what the phone accepted and try again, giving up the lowest ranks.
+            let room = try manager.alarms.filter { $0.state == .scheduled }.count
+            capacity = max(1,min(capacity - 1,room))
         }
-        let known = Set(try manager.alarms.map(\.id))
-        for s in a.signals where s.date > Date() && !known.contains(s.id) {
-            let alert = AlarmPresentation.Alert(title:"\(a.rule.title)",
-                stopButton: AlarmButton(text:"Stop",textColor:.white,systemImageName:"stop.fill"),
-                secondaryButton: AlarmButton(text:"Open Daybreak",textColor:.white,systemImageName:"sun.max.fill"),
-                secondaryButtonBehavior:.custom)
-            let attributes = AlarmAttributes(presentation:AlarmPresentation(alert:alert), metadata:WakeMetadata(occurrence:a.id),tintColor:.dawn)
-            let tone = a.rule.backupTone == true && s.date != a.due ? "Beacon" : a.rule.tone
-            let config = AlarmManager.AlarmConfiguration.alarm(schedule:.fixed(s.date),attributes:attributes,stopIntent:StopSignal(s.id),secondaryIntent:OpenMission(s.id),sound:tone.map { .named($0 + ".wav") } ?? .default)
-            _ = try await manager.schedule(id:s.id,configuration:config)
-            registered.insert(s.id)
+        refresh()
+        if data.alarms.contains(where:{ $0.rule.enabled && $0.due > Date() && !registered.contains($0.signals[0].id) }) { throw Problem.full }
+    }
+    /// Matches the system to the ledger without asking for permission.
+    func sync() async {
+        await serial { [self] in
+            guard manager.authorizationState == .authorized else { return }
+            do { try await reconcile() } catch { message = "\(error.localizedDescription) Check scheduled alerts and retry." }
+            refresh()
         }
-        if let when = a.checkAt, when > Date() {
+    }
+    private func register(_ alert: Roster.Alert) async throws {
+        let a = alert.alarm, s = alert.signal
+        let presentation = AlarmPresentation.Alert(title:"\(a.rule.title)",
+            stopButton: AlarmButton(text:"Stop",textColor:.white,systemImageName:"stop.fill"),
+            secondaryButton: AlarmButton(text:"Open Daybreak",textColor:.white,systemImageName:"sun.max.fill"),
+            secondaryButtonBehavior:.custom)
+        let attributes = AlarmAttributes(presentation:AlarmPresentation(alert:presentation), metadata:WakeMetadata(occurrence:a.id),tintColor:.dawn)
+        let tone = a.rule.backupTone == true && !alert.isPrimary ? "Beacon" : a.rule.tone
+        let config = AlarmManager.AlarmConfiguration.alarm(schedule:.fixed(s.date),attributes:attributes,stopIntent:StopSignal(s.id),secondaryIntent:OpenMission(s.id),sound:tone.map { .named($0 + ".wav") } ?? .default)
+        _ = try await manager.schedule(id:s.id,configuration:config)
+    }
+    private func promptCheck(_ a: Occurrence) {
+        guard !isolated, let when = a.checkAt, when > Date() else { return }
+        Task {
             let center = UNUserNotificationCenter.current()
-            if try await center.requestAuthorization(options:[.alert]) {
+            do {
+                guard try await center.requestAuthorization(options:[.alert]) else {
+                    message = "Wake Check prompt denied. A follow-up alarm is still set."
+                    return
+                }
+                guard data.alarms.contains(where:{$0.id == a.id}) else { return }
                 let content = UNMutableNotificationContent()
                 content.title = "Are you awake?"
                 content.body = "Open Daybreak within one minute to prevent another alarm."
                 try await center.add(UNNotificationRequest(identifier:a.id.uuidString,content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:max(1,when.timeIntervalSinceNow),repeats:false)))
-            } else { message = "Wake Check prompt denied. A follow-up alarm is still set." }
+            } catch { message = error.localizedDescription }
         }
     }
-    /// Cancels every alert that no longer belongs to an alarm. One refusal does not protect the others.
-    private func drain() {
-        guard !isolated, !data.retired.isEmpty || data.withdrawn?.isEmpty == false else { return }
-        let names = data.retired.flatMap { [$0.id.uuidString] + Self.notices($0.id) }
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers:names)
-        center.removeDeliveredNotifications(withIdentifiers:names)
-        do {
-            let live = Dictionary(uniqueKeysWithValues:try manager.alarms.map { ($0.id,$0.state) })
-            var refused: [UUID] = []
-            for id in Set(data.retired.flatMap { $0.signals.map(\.id) } + (data.withdrawn ?? [])) {
-                guard let state = live[id] else { continue }
-                do {
-                    if state == .alerting { try manager.stop(id:id) } else { try manager.cancel(id:id) }
-                } catch { refused.append(id) }
-            }
-            try update { $0.retired.removeAll(); $0.withdrawn = refused.isEmpty ? nil : refused }
-        } catch { message = error.localizedDescription }
+    private func clearNotifications(_ ids: [UUID]) {
+        guard !isolated, !ids.isEmpty else { return }
+        let names = ids.flatMap { [$0.uuidString] + Self.notices($0) }
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers:names)
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers:names)
     }
     func repair() async {
         await serial { [self] in
             busy = true
             defer { busy = false; refresh() }
-            drain()
-            if db != nil, !isolated, let live = try? manager.alarms {
-                let owned = Set(data.alarms.filter(\.rule.enabled).flatMap { $0.signals.map(\.id) })
-                for alarm in live where !owned.contains(alarm.id) { try? manager.cancel(id:alarm.id) }
-            }
-            for a in data.alarms where a.rule.enabled {
-                do { try await schedule(a) } catch { message = error.localizedDescription }
-            }
+            capacity = Roster.ceiling
+            do { try await reconcile(asking:true) } catch { message = error.localizedDescription }
+            data.alarms.forEach(promptCheck)
         }
     }
     /// `resolving` marks the exits a ringing alarm allows: completion, escape and snooze.
-    func replace(_ old: Occurrence?, with new: Occurrence?, event: String, resolving: Bool = false) async {
+    func replace(_ old: Occurrence?, with new: Occurrence?, event: String) async {
+        await replace(old,event:event) { _ in new }
+    }
+    /// `next` receives the stored alarm, which can be newer than the copy a view holds.
+    private func replace(_ old: Occurrence?, event: String, resolving: Bool = false, next: @escaping (Occurrence?)->Occurrence?) async {
         await serial { [self] in
-            // The caller may hold an older copy. Retire the stored one so backups added since are cancelled too.
             let stored = old.flatMap { o in data.alarms.first { $0.id == o.id } }
             if old != nil && stored == nil { return }
             if !resolving, let stored, stored.phase(at:Date()).isLocked {
@@ -234,19 +304,20 @@ final class Database {
             }
             busy = true
             defer { busy = false; refresh() }
+            let new = next(stored)
             do {
                 try update { ledger in
                     if let stored {
-                        ledger.retired.append(stored)
                         ledger.alarms.removeAll { $0.id == stored.id }
                     }
                     if let new { ledger.alarms.append(new) }
                     ledger.history.insert("\(Date().formatted()) · \(event) · \(stored?.rule.title ?? new?.rule.title ?? "")",at:0)
                 }
                 if stored?.id == active { active = nil }
-                drain()
+                if let stored { clearNotifications([stored.id]) }
+                try await reconcile(asking:new != nil)
                 if let new {
-                    try await schedule(new)
+                    promptCheck(new)
                     if new.mission != .none { offerReminders() }
                 }
             } catch { message = "\(error.localizedDescription) Check scheduled alerts and retry." }
@@ -266,16 +337,15 @@ final class Database {
     }
     func finish(_ a: Occurrence, escaped: Bool = false) async {
         guard active == a.id else { return }
-        var next = escaped ? nil : a.followup(now:Date())
-        if next == nil && !a.rule.weekdays.isEmpty, let date = a.rule.next(after:Date()) {
-            next = Occurrence(a.rule,at:date)
+        await replace(a,event:escaped ? "Emergency Escape" : "Completed",resolving:true) { stored in
+            let now = Date()
+            return (escaped ? nil : stored?.followup(now:now)) ?? stored?.successor(after:now)
         }
-        await replace(a,with:next,event:escaped ? "Emergency Escape" : "Completed",resolving:true)
         if active == nil && !data.alarms.contains(where:{$0.id == a.id}) { completed = true }
     }
     func snooze(_ a: Occurrence) async {
-        guard let next = a.snoozed(now:Date()) else { return }
-        await replace(a,with:next,event:"Snoozed",resolving:true)
+        guard a.snoozed(now:Date()) != nil else { return }
+        await replace(a,event:"Snoozed",resolving:true) { $0?.snoozed(now:Date()) }
     }
     /// Opens the mission from the ringing screen. Persisted, so a relaunch returns to the mission.
     func engage(_ a: Occurrence) {
@@ -309,10 +379,10 @@ extension AlarmStore {
     private func apply(_ next: Backups) async {
         do {
             try put(next.occurrence,keeping:next.withdrawn)
-            try await schedule(next.occurrence)
-            guard data.alarms.contains(where:{$0.id == next.occurrence.id}) else { return }
-            try put(next.occurrence,withdrawing:next.withdrawn)
-            drain()
+            try await reconcile()
+            guard !next.withdrawn.isEmpty else { return refresh() }
+            try put(next.occurrence)
+            try await reconcile()
         } catch {
             renewAfter = Date().addingTimeInterval(Double(next.occurrence.rule.retrySeconds))
             message = "Backup registration failed. " + error.localizedDescription
@@ -320,11 +390,10 @@ extension AlarmStore {
         refresh()
     }
     /// Only signals are written. Mission progress can change while registration is awaited.
-    private func put(_ next: Occurrence, keeping: [Signal] = [], withdrawing: [Signal] = []) throws {
+    private func put(_ next: Occurrence, keeping: [Signal] = []) throws {
         try update { ledger in
             guard let i = ledger.alarms.firstIndex(where:{$0.id == next.id}) else { return }
             ledger.alarms[i].signals = next.signals + keeping
-            if !withdrawing.isEmpty { ledger.withdrawn = (ledger.withdrawn ?? []) + withdrawing.map(\.id) }
         }
     }
     /// The app went to the background with a mission unfinished.
@@ -338,19 +407,15 @@ extension AlarmStore {
                     ledger.alarms[i].signals = next.signals
                     ledger.alarms[i].departures = next.departures
                 }
-                try await schedule(next)
+                try await reconcile()
             } catch { message = "Backup registration failed. " + error.localizedDescription }
             refresh()
         }
     }
     func comeBack(_ id: UUID) async {
         await serial { [self] in
-            let names = Self.notices(id)
             noticesUntil = .distantPast
-            if !isolated {
-                UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers:names)
-                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers:names)
-            }
+            clearNotifications([id])
             guard let a = data.alarms.first(where:{$0.id == id}), let next = a.returned(at:Date()) else { return }
             await apply(next)
         }

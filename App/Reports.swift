@@ -11,7 +11,7 @@ extension Color {
     static let unknown = Color(white:0.46)
 }
 extension Session {
-    var summary: SleepSummary? { end.map { SleepAnalysis.summarize(start:start,end:$0,levels:levels ?? []) } }
+    var summary: SleepSummary? { end.map { SleepAnalysis.summarize(start:start,end:$0,levels:levels ?? [],movement:movement ?? []) } }
 }
 extension SleepSummary.Kind {
     var name: String {
@@ -87,7 +87,7 @@ struct SleepReport: View {
             .onChange(of:length) { _,_ in picked = nil }
         HStack(spacing:8) {
             StatTile(title:"In bed",value:days.isEmpty ? "–" : span(days.values.map(\.total).reduce(0,+)/Double(days.count)*3600),note:days.isEmpty ? "No sessions" : "Daily average")
-            StatTile(title:"Quiet",value:calm.isEmpty ? "–" : "\(Int(calm.reduce(0,+)/Double(calm.count)*100))%",note:calm.isEmpty ? "Needs sound" : "After settling")
+            StatTile(title:"Quiet",value:calm.isEmpty ? "–" : "\(Int(calm.reduce(0,+)/Double(calm.count)*100))%",note:calm.isEmpty ? "No sensor data" : "After settling")
             StatTile(title:"Bedtime",value:rhythm.map { clock($0.minute) } ?? "–",note:rhythm.map { "± \($0.spread) min" } ?? "No sessions")
         }
         VStack(alignment:.leading,spacing:10) {
@@ -179,16 +179,21 @@ struct NightDetail: View {
                         StatTile(title:"Settling",value:sum.settling.map { span(minutes:$0) } ?? "–",note:"Before quiet")
                     }
                     HStack(spacing:8) {
-                        StatTile(title:"Quiet",value:sum.quiet.map { span(minutes:$0) } ?? "–",note:sum.calm.map { "\(Int($0*100))% after settling" } ?? "Needs sound")
-                        StatTile(title:"Restless",value:sum.restless.map { span(minutes:$0) } ?? "–",note:"Noisy spells")
+                        StatTile(title:"Quiet",value:sum.quiet.map { span(minutes:$0) } ?? "–",note:sum.calm.map { "\(Int($0*100))% after settling" } ?? "No sensor data")
+                        StatTile(title:"Restless",value:sum.restless.map { span(minutes:$0) } ?? "–",note:"Disturbed spells")
                     }
-                    if !sum.segments.isEmpty { sound(s,sum).card() }
-                    else { Text(s.levels == nil ? "Turn on Sleep analysis before a session to see its sound timeline." : "At least 30 minutes of sound are needed for an estimate.").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading).card() }
+                    if !sum.segments.isEmpty {
+                        let heard = s.levels?.contains(where:{ $0 >= 0 }) == true
+                        if heard { timeline(s,sum,"Loudest sound each minute",s.levels ?? [],100,legend:true) { "Level \($0)" }.card() }
+                        if let moved = sum.moved, moved > 0 { timeline(s,sum,"Movement · \(span(minutes:moved)) with any",s.movement ?? [],max(15,s.movement?.max() ?? 0),legend:!heard) { "Moved \($0) s" }.card() }
+                    }
+                    if sum.moved == 0 { Text("No movement reached the phone. Place it on the mattress to measure movement.").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading).card() }
+                    else if sum.segments.isEmpty { Text(s.levels == nil && s.movement == nil ? "Turn on Sound or Movement before a session to see its timeline." : "At least 30 minutes of data are needed for an estimate.").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading).card() }
                     if let file = s.file {
                         Button { play(file) } label: { Label(playing ? "Stop recording" : "Play recording",systemImage:playing ? "stop.fill" : "play.fill") }.buttonStyle(Secondary())
                     }
                     Button("Delete session",role:.destructive) { confirm = true }.buttonStyle(Secondary())
-                    Text("Estimated from sound near the phone. It cannot tell who made a sound, identify sleep stages or diagnose snoring.").font(.footnote).foregroundStyle(.secondary).padding(.horizontal,4)
+                    Text("Estimated from sound and movement near the phone. It cannot tell who caused them, identify sleep stages or diagnose snoring.").font(.footnote).foregroundStyle(.secondary).padding(.horizontal,4)
                 }.padding(16)
             }
         }.background(Color.night).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
@@ -198,31 +203,31 @@ struct NightDetail: View {
         }
     }
     private var title: String { store.data.sleep.first { $0.id == id }?.end?.formatted(.dateTime.weekday(.wide).month().day()) ?? "Session" }
-    private func sound(_ s: Session,_ sum: SleepSummary) -> some View {
+    private func timeline(_ s: Session,_ sum: SleepSummary,_ title: String,_ values: [Int],_ top: Int,legend: Bool,_ describe: @escaping (Int)->String) -> some View {
         let kinds = sum.segments.flatMap { Array(repeating:$0.kind,count:$0.minutes) }
-        let levels = s.levels ?? []
         func date(_ minute: Int) -> Date { s.start.addingTimeInterval(Double(minute*60)) }
         let index = picked.map { Int($0.timeIntervalSince(s.start)/60) }
         let text: String = {
-            guard let index, kinds.indices.contains(index), levels.indices.contains(index) else { return "Loudest sound each minute" }
-            return "\(date(index).formatted(date:.omitted,time:.shortened)) · \(kinds[index].name)" + (levels[index] >= 0 ? " · Level \(levels[index])" : "")
+            guard let index, kinds.indices.contains(index), values.indices.contains(index) else { return title }
+            return "\(date(index).formatted(date:.omitted,time:.shortened)) · \(kinds[index].name)" + (values[index] >= 0 ? " · " + describe(values[index]) : "")
         }()
         return VStack(alignment:.leading,spacing:10) {
             Text(text).font(.subheadline.weight(.semibold))
             Chart {
-                ForEach(Array(levels.enumerated()),id:\.offset) { i,value in
-                    if value >= 0, kinds.indices.contains(i) {
-                        RectangleMark(xStart:.value("Start",date(i)),xEnd:.value("End",date(i+1)),yStart:.value("Base",0),yEnd:.value("Level",max(2,value)))
+                ForEach(Array(values.enumerated()),id:\.offset) { i,value in
+                    if value > 0 || (value == 0 && top == 100), kinds.indices.contains(i) {
+                        RectangleMark(xStart:.value("Start",date(i)),xEnd:.value("End",date(i+1)),yStart:.value("Base",0),yEnd:.value("Level",max(top/50,value)))
                             .foregroundStyle(kinds[i].color)
                     }
                 }
                 if let picked { RuleMark(x:.value("Time",picked)).foregroundStyle(.white.opacity(0.6)).lineStyle(.init(lineWidth:1)) }
             }
-            .chartYScale(domain:0...100).chartYAxis(.hidden)
+            .chartYScale(domain:0...top).chartYAxis(.hidden)
+            .chartXScale(domain:s.start...date(max(1,kinds.count)))
             .chartXAxis { AxisMarks(values:.automatic(desiredCount:4)) { _ in AxisValueLabel(format:.dateTime.hour()) } }
             .chartXSelection(value:$picked)
-            .frame(height:120)
-            SleepLegend()
+            .frame(height:top == 100 ? 110 : 64)
+            if legend { SleepLegend() }
         }
     }
     private func play(_ file: String) {

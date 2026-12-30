@@ -5,7 +5,7 @@ final class RingingTests: XCTestCase {
     let due = Date(timeIntervalSince1970: 1704067200)
     func at(_ seconds: Double) -> Date { due.addingTimeInterval(seconds) }
     func pending(_ a: Occurrence, _ seconds: Double) -> [Double] {
-        a.signals.filter { $0.date > at(seconds) }.map { $0.date.timeIntervalSince(due) }
+        a.signals.filter { $0.date > at(seconds) && $0.reserve != true }.map { $0.date.timeIntervalSince(due) }
     }
 
     func testPhaseFollowsClockAndStoredStateOnly() throws {
@@ -56,7 +56,6 @@ final class RingingTests: XCTestCase {
         let resumed = try XCTUnwrap(next.occurrence.renewed(at: at(1000))).occurrence
         XCTAssertEqual(resumed.due, due)
         XCTAssertEqual(pending(resumed, 1000), [1060, 1120, 1180])
-        XCTAssertEqual(resumed.signals.count, 4)
     }
     func testTakeoverPushesNearestBackup() throws {
         let a = Occurrence(Rule(), at: due)
@@ -75,13 +74,17 @@ final class RingingTests: XCTestCase {
                 for second in 0..<900 {
                     let now = at(Double(second))
                     if let next = a.renewed(at: now, margin: a.leaseMargin) { a = next.occurrence }
-                    let ahead = a.signals.filter { $0.date > now }
+                    let ahead = a.signals.filter { $0.date > now && $0.reserve != true }
+                    let reserve = a.signals.filter { $0.reserve == true && $0.date > now }
+                    XCTAssertEqual(reserve.count, Occurrence.reserveCount)
+                    XCTAssertGreaterThan(reserve.map(\.date).min()!, ahead.map(\.date).max()!)
                     XCTAssertEqual(ahead.count, count)
                     let wait = ahead.map { $0.date.timeIntervalSince(now) }.min() ?? .infinity
                     XCTAssertGreaterThan(wait, a.leaseMargin)
                     XCTAssertLessThanOrEqual(wait, Double(retry) + a.leaseMargin)
                 }
-                XCTAssertLessThan(a.signals.count, 25)
+                XCTAssertEqual(Set(a.signals.map(\.id)).count, a.signals.count)
+                XCTAssertLessThan(a.signals.count, 45)
             }
         }
     }

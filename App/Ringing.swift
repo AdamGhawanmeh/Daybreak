@@ -104,7 +104,7 @@ import WakeCore
         case .active:
             foreground = true
             store.refresh()
-            if let a = store.locked { Task { await store.comeBack(a.id) } }
+            if let a = store.locked { Task { await store.comeBack(a.id) } } else { Task { await store.sync() } }
         case .background:
             guard foreground else { break }
             foreground = false
@@ -160,7 +160,9 @@ import WakeCore
         guard !foreground, UserDefaults.standard.object(forKey:"keepAlive") as? Bool ?? true else { return .init(shouldPlay:false,nextCheck:nil) }
         let device = UIDevice.current
         let unfinished = store.locked.map { $0.mission != .none } ?? false
-        let due = unfinished ? 0 : store.data.alarms.compactMap { $0.nextMoment(after:now) }.min()?.timeIntervalSince(now)
+        var due = unfinished ? 0 : store.data.alarms.compactMap { $0.nextMoment(after:now) }.min()?.timeIntervalSince(now)
+        // Movement is only measured while the app runs.
+        if sleep.feelsMovement { due = min(due ?? .infinity,3600) }
         return KeepAlivePolicy().decide(remaining:UIApplication.shared.backgroundTimeRemaining,playing:ringer.isPlaying || sleep.usesAudio,untilDue:due,
             battery:device.batteryLevel < 0 ? nil : Double(device.batteryLevel),charging:device.batteryState == .charging || device.batteryState == .full)
     }

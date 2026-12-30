@@ -18,7 +18,7 @@ extension Occurrence {
     /// The next instant at which `phase(at:)` can change without user input.
     public func nextMoment(after now: Date) -> Date? {
         guard rule.enabled else { return nil }
-        return [checkAt, due].compactMap { $0 }.filter { $0 > now }.min()
+        return ([checkAt, due].compactMap { $0 } + (upcoming ?? []).map(\.due)).filter { $0 > now }.min()
     }
 }
 
@@ -35,22 +35,26 @@ extension Occurrence {
     /// Backups closer than this are pushed back while the app itself is audibly ringing.
     public var leaseMargin: TimeInterval { min(15, Double(rule.retrySeconds) / 3) }
 
-    /// Keeps `retryCount` alerts ahead of an unfinished mission. With a margin this acts as a dead-man's switch:
-    /// the nearest alert keeps moving while the app runs, and fires on its own if the app is closed.
+    /// Keeps `retryCount` quick alerts and a sparse reserve ahead of an unfinished mission. With a margin this acts as a
+    /// dead-man's switch: the nearest alert keeps moving while the app runs, and fires on its own if the app is closed.
     public func renewed(at now: Date, margin: TimeInterval = 0) -> Backups? {
         guard phase(at: now).isLocked, mission != .none, rule.retrySeconds > 0 else { return nil }
+        let retry = Double(rule.retrySeconds)
         let pending = signals.dropFirst().filter { $0.date > now }.sorted { $0.date < $1.date }
-        let withdrawn = pending.filter { $0.date.timeIntervalSince(now) <= margin }
-        var kept = Array(pending.dropFirst(withdrawn.count))
-        guard !withdrawn.isEmpty || kept.count < rule.retryCount else { return nil }
-        var date = kept.last?.date ?? now
-        while kept.count < rule.retryCount {
-            date = date.addingTimeInterval(Double(rule.retrySeconds))
-            kept.append(Signal(date))
-        }
+        let quick = pending.filter { $0.reserve != true }, far = pending.filter { $0.reserve == true }
+        let close = quick.filter { $0.date.timeIntervalSince(now) <= margin }
+        var kept = Array(quick.dropFirst(close.count))
+        while kept.count < rule.retryCount { kept.append(Signal((kept.last?.date ?? now).addingTimeInterval(retry))) }
+        // The quick alerts advance into the reserve, so its nearest entries move to the far end.
+        let edge = (kept.last?.date ?? now).addingTimeInterval(retry)
+        let crowded = far.filter { $0.date < edge }
+        var reserve = Array(far.dropFirst(crowded.count))
+        reserve += Self.reserves(rule, after: reserve.last?.date ?? kept.last?.date ?? now, count: Self.reserveCount - reserve.count)
+        let withdrawn = close + crowded
+        guard !withdrawn.isEmpty || kept.count + reserve.count > pending.count else { return nil }
         var next = self
-        let recent = signals.dropFirst().filter { $0.date <= now && $0.date > now.addingTimeInterval(-300) }
-        next.signals = [signals[0]] + recent + kept
+        let recent = signals.dropFirst().filter { $0.date <= now && $0.date > now.addingTimeInterval(-1800) }
+        next.signals = [signals[0]] + recent + kept + reserve
         return Backups(occurrence: next, withdrawn: withdrawn)
     }
 
@@ -77,7 +81,7 @@ extension Occurrence {
     }
 
     /// Banner times posted when the app is left mid-mission.
-    public static let noticeOffsets: [TimeInterval] = [3, 20, 40, 60, 90, 120, 180, 240, 300]
+    public static let noticeOffsets: [TimeInterval] = [3, 20, 40, 60, 90, 120, 180, 240, 300, 420, 600, 900, 1200, 1500, 1800]
 }
 
 // MARK: Audio

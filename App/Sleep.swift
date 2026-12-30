@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import CoreMotion
 import UserNotifications
 import WakeCore
 
@@ -9,6 +10,11 @@ import WakeCore
     @Published private(set) var recording = false
     @Published private(set) var playing: String?
     @Published private(set) var level = 0
+    /// The accelerometer is running for the current session.
+    @Published private(set) var feelsMovement = false
+    static let canFeelMovement = CMMotionManager().isAccelerometerAvailable
+    private let motion = CMMotionManager()
+    private var meter = MovementMeter()
     private var recorder: AVAudioRecorder?
     private var player: AVAudioPlayer?
     private var timer: Timer?
@@ -18,7 +24,7 @@ import WakeCore
     var usesAudio: Bool { recording || playing != nil }
     private init() {}
 
-    func begin(audio: Bool) async {
+    func begin(audio: Bool, movement: Bool) async {
         guard current == nil else { return }
         var s = Session()
         do {
@@ -33,9 +39,12 @@ import WakeCore
                 guard rec.record(forDuration:12*3600) else { store.message = "Recording failed"; return }
                 recorder = rec; s.file = file; s.levels = []
             }
+            let moves = movement && motion.isAccelerometerAvailable
+            if moves { s.movement = [] }
             try store.update { $0.sleep.insert(s,at:0) }
-            if recorder != nil {
-                minute = 0; peak = SleepAnalysis.missing; recording = true
+            if recorder != nil || moves {
+                minute = 0; peak = SleepAnalysis.missing; recording = recorder != nil
+                if moves { startMovement(s.start) }
                 let next = Timer(timeInterval:1,repeats:true) { _ in MainActor.assumeIsolated { SleepTracker.shared.sample() } }
                 RunLoop.main.add(next,forMode:.common)
                 timer = next
@@ -43,41 +52,62 @@ import WakeCore
             #if WIDGET_BUILD
             publishSleep(s)
             #endif
-        } catch { stopRecorder(); store.message = error.localizedDescription }
+        } catch { stopSensors(); store.message = error.localizedDescription }
     }
     private func sample() {
-        guard let recorder, let s = current else { return }
-        guard recorder.isRecording else { stopRecorder(); return }
-        recorder.updateMeters()
-        level = SleepAnalysis.level(decibels:recorder.averagePower(forChannel:0))
+        guard let s = current else { stopSensors(); return }
+        if let recorder {
+            if recorder.isRecording {
+                recorder.updateMeters()
+                level = SleepAnalysis.level(decibels:recorder.averagePower(forChannel:0))
+            } else { stopRecorder() } // Movement carries on without sound.
+        }
+        guard recording || feelsMovement else { stopSensors(); return }
         let index = Int(Date().timeIntervalSince(s.start) / 60)
         if index != minute { flush(s.id); minute = index }
-        peak = max(peak,level)
+        if recording { peak = max(peak,level) }
     }
     /// Saves the finished minute. Minutes the app could not sample stay marked as missing.
     private func flush(_ id: UUID) {
-        let value = peak, slot = minute
+        let value = peak, slot = minute, moved = meter.take()
         peak = SleepAnalysis.missing
         do {
             try store.update { ledger in
                 guard let i = ledger.sleep.firstIndex(where:{$0.id == id}) else { return }
-                var levels = ledger.sleep[i].levels ?? []
-                while levels.count < slot { levels.append(SleepAnalysis.missing) }
-                if levels.count == slot { levels.append(value) }
-                ledger.sleep[i].levels = levels
+                func fill(_ list: inout [Int]?,_ value: Int) {
+                    guard var minutes = list else { return }
+                    while minutes.count < slot { minutes.append(SleepAnalysis.missing) }
+                    if minutes.count == slot { minutes.append(value) }
+                    list = minutes
+                }
+                fill(&ledger.sleep[i].levels,value)
+                fill(&ledger.sleep[i].movement,moved)
                 if value >= 50 { ledger.sleep[i].loudSeconds += 1 }
             }
         } catch { store.message = error.localizedDescription }
     }
-    private func stopRecorder() {
+    private func startMovement(_ start: Date) {
+        _ = meter.take()
+        feelsMovement = true
+        motion.accelerometerUpdateInterval = 0.2
+        motion.startAccelerometerUpdates(to:.main) { data,_ in
+            guard let a = data?.acceleration else { return }
+            MainActor.assumeIsolated { SleepTracker.shared.meter.add(x:a.x,y:a.y,z:a.z,second:Int(Date().timeIntervalSince(start))) }
+        }
+    }
+    private func stopSensors() {
         timer?.invalidate(); timer = nil
+        if feelsMovement { motion.stopAccelerometerUpdates(); feelsMovement = false }
+        stopRecorder()
+    }
+    private func stopRecorder() {
         recorder?.stop(); recorder = nil
         recording = false; level = 0
     }
     func end() {
         guard let s = current else { return }
-        if recording { flush(s.id) }
-        stopRecorder()
+        if recording || feelsMovement { flush(s.id) }
+        stopSensors()
         #if WIDGET_BUILD
         publishSleep(nil)
         #endif
@@ -115,6 +145,7 @@ struct SleepView: View {
     @EnvironmentObject var store: AlarmStore
     @ObservedObject private var tracker = SleepTracker.shared
     @AppStorage("sleepAudio") private var audio = false
+    @AppStorage("sleepMovement") private var movement = true
     @State private var bedtime = Calendar.current.date(bySettingHour:22,minute:30,second:0,of:Date()) ?? Date()
     var body: some View {
         NavigationStack {
@@ -150,7 +181,7 @@ struct SleepView: View {
         if let s = tracker.current {
             VStack(alignment:.leading,spacing:12) {
                 HStack {
-                    Label(tracker.recording ? "Tracking sound" : "Tracking time in bed",systemImage:"moon.zzz.fill").font(.headline)
+                    Label(tracking,systemImage:"moon.zzz.fill").font(.headline)
                     Spacer()
                     Text("Since \(s.start.formatted(date:.omitted,time:.shortened))").font(.footnote).foregroundStyle(.secondary)
                 }
@@ -158,8 +189,8 @@ struct SleepView: View {
                 if tracker.recording {
                     ProgressView(value:Double(tracker.level),total:100).tint(.quiet).accessibilityLabel("Sound level")
                         .animation(.linear(duration:0.8),value:tracker.level)
-                } else if s.file != nil {
-                    Text("Sound tracking stopped. Time in bed is still counted.").font(.footnote).foregroundStyle(.secondary)
+                } else if s.file != nil || (s.movement != nil && !tracker.feelsMovement) {
+                    Text(tracker.feelsMovement ? "Sound tracking stopped. Movement is still measured." : "Tracking stopped when the app closed. Time in bed is still counted.").font(.footnote).foregroundStyle(.secondary)
                 }
                 Button("End session") { tracker.end() }.buttonStyle(Primary())
             }
@@ -173,11 +204,23 @@ struct SleepView: View {
                     }
                 }
                 Toggle(isOn:$audio) {
-                    Text("Sleep analysis").font(.subheadline.weight(.medium))
-                    Text("Records sound on this iPhone").font(.footnote).foregroundStyle(.secondary)
+                    Text("Sound").font(.subheadline.weight(.medium))
+                    Text("Records on this iPhone").font(.footnote).foregroundStyle(.secondary)
                 }
-                Button("Start sleep session") { Task { await tracker.begin(audio:audio) } }.buttonStyle(Primary())
+                Toggle(isOn:SleepTracker.canFeelMovement ? $movement : .constant(false)) {
+                    Text("Movement").font(.subheadline.weight(.medium))
+                    Text(SleepTracker.canFeelMovement ? "Place the phone on the mattress" : "No motion sensor on this device").font(.footnote).foregroundStyle(.secondary)
+                }.disabled(!SleepTracker.canFeelMovement)
+                Button("Start sleep session") { Task { await tracker.begin(audio:audio,movement:movement) } }.buttonStyle(Primary())
             }
+        }
+    }
+    private var tracking: String {
+        switch (tracker.recording,tracker.feelsMovement) {
+        case (true,true): return "Tracking sound and movement"
+        case (true,false): return "Tracking sound"
+        case (false,true): return "Tracking movement"
+        default: return "Tracking time in bed"
         }
     }
     private func noise(_ key:String,_ name:String,_ icon:String,_ color:Color) -> some View {

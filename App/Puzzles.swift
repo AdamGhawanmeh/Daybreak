@@ -74,34 +74,54 @@ struct Arithmetic: View {
 struct GridMemory: View {
     let level: Int
     let pass: ()->Void
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var target = Set<Int>()
     @State private var selected = Set<Int>()
+    @State private var missed: Int?
     @State private var round = 0
     @State private var showing = true
     @State private var done = false
     private var width: Int {level > 4 ? 4 : 3}
+    private var title: String {
+        if done { return "Got it" }
+        if missed != nil { return "Not that one" }
+        return showing ? "Memorize the squares" : "\(target.count-selected.count) left"
+    }
     var body: some View {
-        VStack(spacing:22) {
-            Text(showing ? (round == 0 ? "Memorize" : "Try again") : "Tap the lit squares").font(.title2.bold()).foregroundStyle(.mint)
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:width)) {
+        VStack(spacing:20) {
+            Text(title).font(.title2.bold()).contentTransition(.numericText()).foregroundStyle(missed == nil ? Color.white : Color.dawn)
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:width),spacing:8) {
                 ForEach(0..<(width*width),id:\.self) { n in
-                    Button {
-                        if !target.contains(n) {
-                            showing = true; round += 1
-                        } else {
-                            selected.insert(n)
-                            if target == selected {done = true;pass()}
-                        }
-                    } label:{
-                        RoundedRectangle(cornerRadius:10).fill((showing ? target : selected).contains(n) ? Color.sky : Color.panel).aspectRatio(1,contentMode:.fit)
+                    Button { tap(n) } label:{
+                        RoundedRectangle(cornerRadius:14,style:.continuous).fill(color(n)).aspectRatio(1,contentMode:.fit)
                     }.buttonStyle(.plain).accessibilityLabel("Square \(n+1)")
                 }
-            }.disabled(showing || done)
-        }.task(id:round) {
-            selected = []
+            }.disabled(showing || done || missed != nil)
+        }
+        .animation(still ? nil : .snappy(duration:0.2),value:selected).animation(still ? nil : .smooth(duration:0.25),value:showing)
+        .animation(.snappy(duration:0.2),value:missed)
+        .sensoryFeedback(.impact(weight:.light),trigger:selected).sensoryFeedback(.error,trigger:round)
+        .task(id:round) {
+            if missed != nil { // Show the mistake before the next pattern.
+                try? await Task.sleep(for:.milliseconds(650))
+                if Task.isCancelled { return }
+            }
+            selected = []; missed = nil; showing = true
             target = Set((0..<(width*width)).shuffled().prefix(2+level))
             try? await Task.sleep(for:.seconds(2))
-            if !Task.isCancelled {showing = false}
+            if !Task.isCancelled { showing = false }
         }
+    }
+    private func color(_ n: Int) -> Color {
+        if n == missed { return .dawn }
+        if done && selected.contains(n) { return .mint }
+        return (showing ? target : selected).contains(n) ? .sky : .panel
+    }
+    private func tap(_ n: Int) {
+        guard target.contains(n) else { missed = n; round += 1; return }
+        selected.insert(n)
+        guard target == selected else { return }
+        done = true
+        Task { try? await Task.sleep(for:.milliseconds(380)); pass() }
     }
 }
