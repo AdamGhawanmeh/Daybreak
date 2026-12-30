@@ -50,7 +50,7 @@ struct Challenge: View {
                 camera = false
                 if let image {
                     do {
-                        if try matches(image,a.rule,barcode:a.mission == .barcode) { passed() }
+                        if try matches(image,a.rule,mode:a.mission) { passed() }
                         else { feedback = "No match. Try again." }
                     } catch { feedback = error.localizedDescription }
                 }
@@ -60,7 +60,9 @@ struct Challenge: View {
     func passed() { Task { await store.passed(a) } }
     @ViewBuilder var taskView: some View {
         switch a.mission {
-        case .barcode,.photo:
+        case .beat: Beat { passed() }
+        case .barcode,.photo,.hunt:
+            if a.mission == .hunt { Text("Find a " + (a.rule.objectLabel ?? "cup")) }
             Button("Take photo") { camera = true }.disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
         case .steps,.squat,.shake:
             Text(motion.status)
@@ -188,9 +190,14 @@ struct Camera: UIViewControllerRepresentable {
         func imagePickerController(_ picker:UIImagePickerController,didFinishPickingMediaWithInfo info:[UIImagePickerController.InfoKey:Any]){ receive(info[.originalImage] as? UIImage) }
     }
 }
-func matches(_ image: UIImage,_ rule: Rule,barcode: Bool) throws -> Bool {
+func matches(_ image: UIImage,_ rule: Rule,mode: Mission) throws -> Bool {
     guard let cg = image.cgImage else {return false}
-    if barcode {
+    if mode == .hunt {
+        let request = VNClassifyImageRequest()
+        try VNImageRequestHandler(cgImage:cg).perform([request])
+        return request.results?.contains { $0.confidence > 0.25 && $0.identifier.lowercased().contains(rule.objectLabel ?? "cup") } == true
+    }
+    if mode == .barcode {
         let request = VNDetectBarcodesRequest()
         try VNImageRequestHandler(cgImage:cg).perform([request])
         return request.results?.contains{$0.payloadStringValue == rule.code} == true

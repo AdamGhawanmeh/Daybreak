@@ -35,3 +35,21 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(Set(a.signals.map(\.id)).isDisjoint(with:b.signals.map(\.id)))
     }
 }
+
+extension CoreTests {
+    func testNoMissionAndRetryBudget() {
+        var rule = Rule(); rule.missions = []
+        XCTAssertEqual(Occurrence(rule,at:now).signals.count,1)
+        rule.missions = [.beat,.hunt]
+        rule.retryCount = 8
+        let occurrence = Occurrence(rule,at:now)
+        XCTAssertEqual(occurrence.signals.count,9)
+        XCTAssertTrue(occurrence.mission.canEscape)
+    }
+    func testWeekdayRollover() {
+        var c = Calendar(identifier:.gregorian); c.timeZone = TimeZone(secondsFromGMT:0)!
+        var r = Rule(); r.weekdays = [2]
+        let monday = now.addingTimeInterval(7*3600)
+        XCTAssertEqual(r.next(after:monday,calendar:c),monday.addingTimeInterval(7*86400))
+    }
+}

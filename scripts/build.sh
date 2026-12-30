@@ -13,3 +13,4 @@ mkdir -p Payload
 ditto dd/Build/Products/Release-iphoneos/Daybreak.app Payload/Daybreak.app
 ditto -c -k --keepParent Payload "$variant.ipa"
 shasum -a 256 "$variant.ipa" > "$variant.sha256"
+python3 ../scripts/verify.py "$variant.ipa"

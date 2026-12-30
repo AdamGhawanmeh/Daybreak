@@ -20,11 +20,14 @@ jobs:
       - run: brew install xcodegen
       - name: Compile simulator and package unsigned device build
         run: bash scripts/build.sh ${{ matrix.variant }}
+      - name: Launch simulator smoke test
+        run: bash scripts/smoke.sh
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.variant }}-unsigned
           path: |
             build/*.ipa
             build/*.sha256
+            build/home.png
           if-no-files-found: error
           retention-days: 7

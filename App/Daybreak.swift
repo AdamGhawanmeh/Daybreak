@@ -22,6 +22,8 @@ import UserNotifications
 
 struct Dashboard: View {
     @EnvironmentObject var store: AlarmStore
+    @StateObject private var power = Power()
+    @Environment(\.scenePhase) var phase
     @State private var editing: Occurrence?
     @State private var adding = false
     @State private var now = Date()
@@ -83,9 +85,13 @@ struct Dashboard: View {
                 Challenge(a:a,now:now).id("\(a.id)-\(a.stage)-\(a.progress)")
             }
         }
+        .onChange(of:phase) { _, p in if p != .active { power.stop() } }
         .onOpenURL { url in if url.host == "quick" && store.active == nil { adding = true } }
         .onChange(of:store.active) { _, value in if value != nil { editing = nil; adding = false } }
-        .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { now = $0; store.tick() }
+        .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { now = $0; store.tick()
+            if phase == .active, let a = store.data.alarms.first(where:{$0.id == store.active}), a.mission != .beat, a.due <= now {
+                power.start(a)
+            } else { power.stop() } }
         .alert("Daybreak",isPresented:Binding(get:{store.message != nil},set:{if !$0 {store.message = nil}})) { Button("OK"){} } message:{Text(store.message ?? "")}
     }
 }
@@ -109,6 +115,12 @@ struct Editor: View {
                 Picker("Sound",selection:$r.tone) {
                     Text("System").tag(String?.none)
                     ForEach(["Pulse","Beacon"],id:\.self){Text($0).tag(Optional($0))}
+                }
+                Section("Sound Power Pack") {
+                    Toggle("30-second crescendo",isOn:Binding(get:{r.crescendo ?? false},set:{r.crescendo = $0}))
+                    Toggle("Speak time and label",isOn:Binding(get:{r.spoken ?? false},set:{r.spoken = $0}))
+                    Toggle("Beacon for backups",isOn:Binding(get:{r.backupTone ?? false},set:{r.backupTone = $0}))
+                    Text("Speech and crescendo run during the in-app challenge.").font(.caption)
                 }
                 repeatDays
                 missions
@@ -156,6 +168,11 @@ struct Editor: View {
                         Stepper("Difficulty: \(r.difficulty)",value:$r.difficulty,in:1...7)
                         if r.missions.contains(.typing) { TextField("Phrase",text:$r.phrase) }
                         if r.missions.contains(.barcode) { TextField("QR or barcode value",text:$r.code) }
+                        if r.missions.contains(.hunt) {
+                            Picker("Find",selection:Binding(get:{r.objectLabel ?? "cup"},set:{r.objectLabel = $0})) {
+                                ForEach(["cup","bottle","chair","shoe","book"],id:\.self){Text($0).tag($0)}
+                            }
+                        }
                         if r.missions.contains(.photo) { ReferencePhoto(id:r.id) }
                         Stepper("Backups: \(r.retryCount)",value:$r.retryCount,in:1...8)
                         Stepper("Retry every \(r.retrySeconds)s",value:$r.retrySeconds,in:30...300,step:30)

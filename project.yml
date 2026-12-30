@@ -21,6 +21,12 @@ targets:
       path: build/App-Info.plist
       properties:
         UIBackgroundModes: [audio]
+        NSAlarmKitUsageDescription: Schedule alarms and retry alerts when challenges are pending.
+        NSSpeechRecognitionUsageDescription: Recognize spoken challenge words on this device.
+        NSMicrophoneUsageDescription: Record optional sleep audio locally.
+        NSCameraUsageDescription: Capture challenges for verification on this phone.
+        NSMotionUsageDescription: Detect steps and movements for challenges.
+        NSSupportsLiveActivities: true
         CFBundleURLTypes:
           - CFBundleURLSchemes: [daybreak]
     dependencies:

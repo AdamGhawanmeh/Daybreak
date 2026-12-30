@@ -64,7 +64,7 @@ final class Database {
         let data = try JSONEncoder().encode(state)
         guard sqlite3_prepare_v2(handle,"INSERT OR REPLACE INTO state_v1 VALUES(1,?)",-1,&stmt,nil) == SQLITE_OK else { throw Problem.database }
         try data.withUnsafeBytes { (ptr: UnsafeRawBufferPointer) in
-            guard sqlite3_bind_text(stmt,1,ptr.baseAddress?.assumingMemoryBound(to:CChar.self),Int32(data.count),nil) == SQLITE_OK,
+            guard sqlite3_bind_text(stmt,1,ptr.baseAddress?.assumingMemoryBound(to:CChar.self),Int32(data.count),unsafeBitCast(-1, to: sqlite3_destructor_type.self)) == SQLITE_OK,
                   sqlite3_step(stmt) == SQLITE_DONE else { throw Problem.database }
         }
     }
@@ -97,6 +97,7 @@ final class Database {
         #endif
     }
     func select(_ id: String) {
+        guard active == nil else { return }
         if let a = data.alarms.first(where: { $0.signals.contains { $0.id.uuidString == id } }) { active = a.id }
     }
     func tick() {
@@ -120,7 +121,8 @@ final class Database {
                 secondaryButton: AlarmButton(text:"Open",textColor:.white,systemImageName:"sun.max.fill"),
                 secondaryButtonBehavior:.custom)
             let attributes = AlarmAttributes(presentation:AlarmPresentation(alert:alert), metadata:WakeMetadata(occurrence:a.id),tintColor:.orange)
-            let config = AlarmManager.AlarmConfiguration.alarm(schedule:.fixed(s.date),attributes:attributes,stopIntent:OpenMission(s.id),secondaryIntent:OpenMission(s.id),sound:a.rule.tone.map { .named($0 + ".wav") } ?? .default)
+            let tone = a.rule.backupTone == true && s.date != a.due ? "Beacon" : a.rule.tone
+            let config = AlarmManager.AlarmConfiguration.alarm(schedule:.fixed(s.date),attributes:attributes,stopIntent:OpenMission(s.id),secondaryIntent:OpenMission(s.id),sound:tone.map { .named($0 + ".wav") } ?? .default)
             _ = try await manager.schedule(id:s.id,configuration:config)
             registered.insert(s.id)
         }

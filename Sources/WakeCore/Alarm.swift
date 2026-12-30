@@ -1,8 +1,8 @@
 import Foundation
 
 public enum Mission: String, Codable, CaseIterable, Sendable {
-    case none, math, typing, memory, shake, steps, squat, barcode, photo
-    public var canEscape: Bool { [.squat,.barcode,.photo].contains(self) }
+    case none, math, typing, memory, shake, steps, squat, barcode, photo, hunt, beat
+    public var canEscape: Bool { [.squat,.barcode,.photo,.hunt,.beat].contains(self) }
 }
 
 public struct Rule: Identifiable, Codable, Equatable, Sendable {
@@ -16,6 +16,10 @@ public struct Rule: Identifiable, Codable, Equatable, Sendable {
     public var checkMinutes = 0
     public var snoozeMinutes = 5, snoozeLimit = 0
     public var code = ""
+    public var crescendo: Bool?
+    public var spoken: Bool?
+    public var backupTone: Bool?
+    public var objectLabel: String?
     public var tone: String? = nil
     public var phrase = "Today is a new day"
     public var enabled = true
