@@ -83,6 +83,7 @@ struct Dashboard: View {
                 Challenge(a:a,now:now).id("\(a.id)-\(a.stage)-\(a.progress)")
             }
         }
+        .onOpenURL { url in if url.host == "quick" && store.active == nil { adding = true } }
         .onChange(of:store.active) { _, value in if value != nil { editing = nil; adding = false } }
         .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { now = $0; store.tick() }
         .alert("Daybreak",isPresented:Binding(get:{store.message != nil},set:{if !$0 {store.message = nil}})) { Button("OK"){} } message:{Text(store.message ?? "")}
@@ -105,6 +106,32 @@ struct Editor: View {
             Form {
                 DatePicker("Time",selection:$time,displayedComponents:.hourAndMinute).datePickerStyle(.wheel)
                 TextField("Label",text:$r.title)
+                Picker("Sound",selection:$r.tone) {
+                    Text("System").tag(String?.none)
+                    ForEach(["Pulse","Beacon"],id:\.self){Text($0).tag(Optional($0))}
+                }
+                repeatDays
+                missions
+                actions
+            }.navigationTitle("Alarm").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction){Button("Cancel"){dismiss()}}
+                ToolbarItem(placement:.confirmationAction){
+                    Button("Save"){
+                        r.hour = Calendar.current.component(.hour,from:time)
+                        r.minute = Calendar.current.component(.minute,from:time)
+                        r.enabled = true
+                        if let date = r.next(after:Date()) {
+                            let new = Occurrence(r,at:date)
+                            dismiss()
+                            Task { await store.replace(old,with:new,event:"Saved") }
+                        }
+                    }.disabled((r.missions.contains(.barcode) && r.code.isEmpty) || (r.missions.contains(.typing) && r.phrase.isEmpty) || r.title.isEmpty)
+                }
+            }
+        }
+    }
+    private var repeatDays: some View {
                 Section("Repeat") {
                     HStack {
                         ForEach(1...7,id:\.self) { d in
@@ -114,6 +141,8 @@ struct Editor: View {
                         }
                     }
                 }
+    }
+    private var missions: some View {
                 Section("Mission sequence") {
                     ForEach(r.missions.indices,id:\.self) { i in
                         Picker("Step \(i+1)",selection:$r.missions[i]){
@@ -132,27 +161,12 @@ struct Editor: View {
                         Stepper("Retry every \(r.retrySeconds)s",value:$r.retrySeconds,in:30...300,step:30)
                     }
                 }
+    }
+    private var actions: some View {
                 Section("After ringing") {
                     Stepper("Snoozes: \(r.snoozeLimit)",value:$r.snoozeLimit,in:0...10)
                     if r.snoozeLimit > 0 { Stepper("Snooze: \(r.snoozeMinutes) min",value:$r.snoozeMinutes,in:1...30) }
                     Stepper(r.checkMinutes == 0 ? "Wake Up Check off" : "Check after \(r.checkMinutes) min",value:$r.checkMinutes,in:0...30)
                 }
-            }.navigationTitle("Alarm").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction){Button("Cancel"){dismiss()}}
-                ToolbarItem(placement:.confirmationAction){
-                    Button("Save"){
-                        r.hour = Calendar.current.component(.hour,from:time)
-                        r.minute = Calendar.current.component(.minute,from:time)
-                        r.enabled = true
-                        if let date = r.next(after:Date()) {
-                            let new = Occurrence(r,at:date)
-                            dismiss()
-                            Task { await store.replace(old,with:new,event:"Saved") }
-                        }
-                    }.disabled((r.missions.contains(.barcode) && r.code.isEmpty) || (r.missions.contains(.typing) && r.phrase.isEmpty) || r.title.isEmpty)
-                }
-            }
-        }
     }
 }

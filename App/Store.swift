@@ -120,7 +120,7 @@ final class Database {
                 secondaryButton: AlarmButton(text:"Open",textColor:.white,systemImageName:"sun.max.fill"),
                 secondaryButtonBehavior:.custom)
             let attributes = AlarmAttributes(presentation:AlarmPresentation(alert:alert), metadata:WakeMetadata(occurrence:a.id),tintColor:.orange)
-            let config = AlarmManager.AlarmConfiguration.alarm(schedule:.fixed(s.date),attributes:attributes,stopIntent:OpenMission(s.id),secondaryIntent:OpenMission(s.id),sound:.default)
+            let config = AlarmManager.AlarmConfiguration.alarm(schedule:.fixed(s.date),attributes:attributes,stopIntent:OpenMission(s.id),secondaryIntent:OpenMission(s.id),sound:a.rule.tone.map { .named($0 + ".wav") } ?? .default)
             _ = try await manager.schedule(id:s.id,configuration:config)
             registered.insert(s.id)
         }

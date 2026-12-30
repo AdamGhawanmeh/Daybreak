@@ -21,6 +21,8 @@ targets:
       path: build/App-Info.plist
       properties:
         UIBackgroundModes: [audio]
+        CFBundleURLTypes:
+          - CFBundleURLSchemes: [daybreak]
     dependencies:
       - package: WakeCore
     settings:

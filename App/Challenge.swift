@@ -7,10 +7,14 @@ struct Challenge: View {
     let a: Occurrence
     let now: Date
     @EnvironmentObject var store: AlarmStore
-    @State private var input = "", feedback = ""
-    @State private var left = Int.random(in:2...9), right = Int.random(in:2...9)
+    @State private var input = ""
+    @State private var feedback = ""
+    @State private var left = Int.random(in:2...9)
+    @State private var right = Int.random(in:2...9)
     @State private var sequence = Int.random(in:100000...999999)
-    @State private var showCode = true, escape = false, camera = false
+    @State private var showCode = true
+    @State private var escape = false
+    @State private var camera = false
     @StateObject private var motion = Motion()
     var body: some View {
         NavigationStack {
@@ -87,7 +91,8 @@ struct Challenge: View {
 struct Escape: View {
     let a: Occurrence
     @EnvironmentObject var store: AlarmStore
-    @State private var taps = 0, completed = 0
+    @State private var taps = 0
+    @State private var completed = 0
     @State private var entry = ""
     let pledge = "I am awake and will reset my mission."
     var month: String {
@@ -154,7 +159,8 @@ final class Motion: ObservableObject {
 func reference(_ id: UUID) -> URL { URL.documentsDirectory.appending(path:id.uuidString+".jpg") }
 struct ReferencePhoto: View {
     let id: UUID
-    @State private var open = false, note = ""
+    @State private var open = false
+    @State private var note = ""
     var body: some View {
         Button("Capture reference photo"){open = true}.disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
             .sheet(isPresented:$open){ Camera { image in

@@ -1,0 +1,17 @@
+#if WIDGET_BUILD
+import WidgetKit
+import ActivityKit
+func publishWidget(_ ledger:Ledger) {
+    SharedStatus.defaults?.set(ledger.alarms.filter{$0.rule.enabled}.map(\.due),forKey:"alarms")
+    WidgetCenter.shared.reloadAllTimelines()
+}
+func publishSleep(_ session:Session?) {
+    if let session, ActivityAuthorizationInfo().areActivitiesEnabled {
+        _ = try? Activity.request(attributes:SleepStatus(name:"Sleep"),content:ActivityContent(state:.init(start:session.start),staleDate:nil),pushType:nil)
+    } else {
+        Task {
+            for activity in Activity<SleepStatus>.activities {await activity.end(nil,dismissalPolicy:.immediate)}
+        }
+    }
+}
+#endif

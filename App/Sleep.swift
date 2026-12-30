@@ -23,6 +23,16 @@ struct SleepView: View {
                     Toggle("Record audio on device",isOn:$audio)
                     Button("Start sleep session",systemImage:"moon.fill"){Task{await begin()}}
                 }
+                Section("Sleep sounds") {
+                    Button("White noise · play or stop") {
+                        if player?.isPlaying == true {player?.stop();return}
+                        guard let url = Bundle.main.url(forResource:"Noise",withExtension:"wav") else {return}
+                        do {
+                            if recorder == nil { try AVAudioSession.sharedInstance().setCategory(.playback) }
+                            player = try AVAudioPlayer(contentsOf:url); player?.numberOfLoops = -1;player?.play()
+                        } catch {store.message = error.localizedDescription}
+                    }
+                }
                 Section("Daily reminder") {
                     DatePicker("Bedtime",selection:$bedtime,displayedComponents:.hourAndMinute)
                     Button("Set reminder") {Task{await remind()}}
@@ -76,9 +86,15 @@ struct SleepView: View {
                 recorder = rec; s.file = file
             }
             try store.update{$0.sleep.insert(s,at:0)}
+            #if WIDGET_BUILD
+            publishSleep(s)
+            #endif
         } catch {recorder?.stop();recorder = nil; store.message = error.localizedDescription}
     }
     func end(_ s: Session) {
+        #if WIDGET_BUILD
+        publishSleep(nil)
+        #endif
         recorder?.stop(); recorder = nil
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
         do {try store.update { ledger in
