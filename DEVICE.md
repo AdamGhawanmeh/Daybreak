@@ -6,6 +6,11 @@ Target iPhone 17, iOS 27.3.1, FlareStore Basic. Use a separate backup alarm. All
 |---|---|
 | Base launch | Launch twice, allow alarms, deny and restore access. A denied schedule remains visibly incomplete. |
 | Quick alarm | In airplane mode lock the phone. Ring at +2 min. Press Stop and leave math incomplete. Observe the backup at +3 min, then solve. No more signals at +4 or +5. |
+| Handoff | Lock the phone and let the alarm ring. Press Stop without unlocking. Daybreak should start ringing within seconds. Open it: one sound source, then the ringing screen. |
+| Leaving a mission | Start math, go Home and wait. Expect a banner after about 3 seconds and a system alert after about 10. Return: same round, no late alert. |
+| Force close | Start math and swipe Daybreak away. The next system alert should come within the retry interval plus 15 seconds. Reopen: same round. Finish: nothing rings afterwards. |
+| Muted media volume | Turn media volume to zero during a mission. Backups should keep ringing on schedule. |
+| Overnight keep-alive | Set an alarm 8 hours out with Stay ready on. Record battery use and compare a night with it off. |
 | Cancellation | Edit time, disable, re-enable and delete. No retired alert rings. Repeat with a second unrelated alarm scheduled. |
 | Wake Up Check | Set 1 minute, allow notifications. Solve math. Acknowledge the prompt before the next minute. Repeat without acknowledgment and verify the new alert. |
 | Snooze | Limit to one. Confirm the next alert moves and a second snooze is unavailable. |
@@ -14,7 +19,7 @@ Target iPhone 17, iOS 27.3.1, FlareStore Basic. Use a separate backup alarm. All
 | Emergency Escape | Use photo or hard math, tap ten times and type the pledge. Repeat to see an extra pledge. No stale backup should ring. |
 | Storage | Update in place and check alarms, history and photos. Test changing time zones and a daylight saving boundary. Fixed alerts may require editing after travel. |
 | Widget | Verify the extension survives signing, reflects the next time and opens the alarm editor. Start and stop sleep to test the Live Activity. |
-| Sleep | Deny the mic, then permit it. Record, interrupt and end. Play and delete the session. Confirm alarm priority and test low storage. |
+| Sleep | Deny the mic, then permit it. Record overnight, interrupt and end. Compare settling and restless spells with what you remember. Play and delete the session. Confirm alarm priority and test low storage. |
 | Daily readiness | Repeat critical locked tests three times. Run an overnight trial with an independent alarm. Fail readiness on missed delivery, stale retries or lost state. |
 
 A simulator screenshot and an IPA checksum cannot establish any of these results.

@@ -4,11 +4,11 @@ Baseline Alarmy iOS 26.45.0. Evidence comes from cached Swift types, protocol co
 
 | Reference behavior and evidence | Daybreak implementation | Remaining test or gap |
 |---|---|---|
-| AppDelegate, AlarmySceneDelegate, MainContainerViewController | SwiftUI tabs, restore pending occurrence | Onboarding and routing differ |
+| AppDelegate, AlarmySceneDelegate, MainContainerViewController | SwiftUI tabs, ringing and mission lock restored from stored state | Onboarding and routing differ |
 | EditAlarmFeature, QuickAlarmFeature | CRUD, weekday choices, sorting, skip, duplication and additive quick alarms | Memo and emoji options |
 | AlarmService.reschedule, AlarmKitScheduler.scheduleNextAlarm | AlarmKit fixed alerts, local persistence | Recurrence after unattended missed day, travel, system alarm limits |
-| AlarmKitScheduler.cancelBackupAlarms, StopIntent | Separate signal IDs, finite backups and foreground replenishment | Measure handoff after Stop and system constraints |
-| BackgroundSession, KeepAliveSchedulePolicy | OS alerts and foreground challenges | Does not depend on muted background playback. Check delivery when terminated |
+| AlarmKitScheduler.cancelBackupAlarms, StopIntent | Separate signal IDs. Backups move back while the app is audibly ringing, refill otherwise and are cancelled on completion, with refused cancellations retried | Measure handoff after Stop and system constraints |
+| BackgroundSession, KeepAliveSchedulePolicy | Silent playback within 12 hours of an alarm, with battery limits and an off switch. AlarmKit does not depend on it | Overnight battery use, audio interruptions, deferred sound swap |
 | EditSnoozeFeature | Limits and replacement fixed alerts | System countdown Live Activity absent |
 | Alarmy.MissionEntity, EditAlarmMissionFeature | Ordered tasks, individual rounds, math and memory levels and previews | Sensor calibration |
 | MathMissionState, MathSymbolMissionView | Addition and multiplication | Operators, symbol mode and exact level curves |
@@ -22,7 +22,7 @@ Baseline Alarmy iOS 26.45.0. Evidence comes from cached Swift types, protocol co
 | SoundPowerPackType | Optional in-app crescendo, alternate backup and spoken time/label | Weather speech, foreground audio contention, original volume curve |
 | RingtoneRecordingManager | Bundled independent pulse and beacon alerts | Import and recording as ringtones |
 | AlarmHistoryDomain.AlarmEvent | Local edit and completion history | Detailed ring analytics and trends |
-| RealmSleepModeHistory, RealmSleepSample, RealmSnore | Session durations, 7/30 day trends, optional local audio, loud sample count | Snore classification, sleep estimates, clip selection |
+| RealmSleepModeHistory, RealmSleepSample, RealmSnore | Per-minute sound levels, quiet and restless estimate, night detail, 7/30 day trends | Snore classification, sleep stages, clip selection, estimate accuracy |
 | BedtimeReminderActivityController | Daily reminders and three looping sounds | Reasks, timed mixes and more sounds |
 | AlarmyWidget.QuickAlarmEntryProvider, SleepAnalysisProvider | Optional next alarm widget and editor link | App Group provisioning, sleep controls |
 | SleepAnalysisLiveActivityWidget, AlarmKitLiveActivityWidget | Sleep timer Live Activity and Dynamic Island | Hardware, signing and countdown integration |
